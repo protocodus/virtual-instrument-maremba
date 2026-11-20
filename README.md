@@ -32,6 +32,16 @@ shipping engine.
 
 ## Version history
 
+### 1.6.13 — 2026-12-16 — Plug-in host timing and reset
+
+The plug-in reports its output stage's 2 ms look-ahead to the host (88
+samples at 44.1 kHz, 96 at 48 kHz, 384 at 192 kHz), so hosts that compensate
+plug-in delay line it up with other tracks. A host reset (transport jump,
+offline render start) clears held notes, room tails and buffered audio. The
+bar and kalimba table generators reproduce their shipped tables again, so
+their checks are registered in CTest (see Known gaps, now removed). The sound
+does not change; the Rack Extension keeps its own pin.
+
 ### 1.6.12 — 2026-12-10 — Steep decimation at 2x, 4x and 8x
 
 - **Quality decimators (`HalfbandDecimator2x`):** every halfband stage now uses the shared library's 5 + 4 section `Hiir19Halfband2x` coefficients instead of the 1 + 1 section pair, chosen by ear by the owner on 2026-12-10. At `44.1 kHz` what the model makes above the host's Nyquist folded back only `8.3 dB` down onto `20 kHz` and `21.9 dB` onto `16 kHz`; it now sits at the float floor (`−114` to `−118 dB` from `10` to `20 kHz`), and the passband, `−0.7 dB` at `20 kHz` before, is flat to it. On bright, hard playing the top half-octave comes up `0.2` to `1.1 dB`. It costs render time at 2x (about `+10%`) and 4x (about `+17%`) on a development machine; 1x, where every factory preset ships, bypasses the decimators and renders bit-identically.
@@ -341,17 +351,6 @@ higher modes provide additional alias suppression for the physical sources.
 - The render tier checks the screenshot's size and that it is not blank, not
   pixel identity with the committed image: the image is rendered on macOS, and
   fonts differ between platforms.
-- Three table generators no longer reproduce the shipped tables, exactly as in
-  the Rack repository before the move, so their checks are not registered in
-  CTest. `generate_bar_modes.py` writes overtone ratios up to about 5% away
-  from `BarModes.h`; `generate_kalimba_modes.py` looks for the 32-node
-  radiation cache that `ModalRadiation.h` replaced with 64 nodes; and
-  `generate_kalimba_shapes.py` differs from `KalimbaMountShapes.h` in the tenth
-  significant digit. The shipped tables are what the contracts test; each
-  check is registered again once its generator matches them.
-- The modelling research, references and validation reports for this engine are
-  still in the Rack repository's device documentation, which is private.
-  Comments in `Source/DSP` that cite `docs/...` refer to those documents.
 
 ## Build
 
@@ -362,6 +361,9 @@ the generator and measurement checks. The plug-in build fetches JUCE 8.0.14 and
 clap-juce-extensions at pinned commits (`MAREMBA_JUCE_PATH` and
 `MAREMBA_CLAP_JUCE_EXTENSIONS_PATH` point at local checkouts instead); on Linux
 it needs JUCE's usual ALSA, FreeType, fontconfig and X11 development packages.
+
+The engine's [modelling research](Docs/research/) and [validation reports](Docs/validation/)
+are included in this repository.
 
 ```sh
 cmake -S . -B build-dsp -DCMAKE_BUILD_TYPE=Release -DMAREMBA_BUILD_PLUGIN=OFF -DBUILD_TESTING=ON
