@@ -14,6 +14,8 @@ import wave
 
 import numpy as np
 
+from review_dsp_snapshot import dsp_files
+
 PROJECT = Path(__file__).resolve().parents[2]
 def dsp_dir(root):
     """A pre-move baseline root keeps DSP/ at its top; the current tree has the submodule."""
@@ -48,8 +50,9 @@ def main():
         subprocess.run(["clang++", "-std=c++17", "-O3", "-Wall", "-Wextra", "-Werror",
                         "-I", str(dsp_dir(root).parent), str(renderer), *map(str, sources),
                         "-o", str(out / version)], check=True)
-        source_hashes[version] = {str(path.relative_to(root)): digest(path)
-                                 for path in sorted(dsp_dir(root).glob("*")) if path.is_file()}
+        tracked = {p for p in dsp_dir(root).iterdir() if p.is_file()}
+        tracked.update(dsp_files(dsp_dir(root)))
+        source_hashes[version] = {str(path.resolve().relative_to(root)): digest(path) for path in sorted(tracked)}
         source_hashes[version][str(renderer.relative_to(root))] = digest(renderer)
 
     events = out / "repeated-c4.events"

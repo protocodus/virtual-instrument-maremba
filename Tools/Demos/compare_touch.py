@@ -43,7 +43,7 @@ def probe_specs():
 
 
 def source_hashes(directory):
-    files = [*sorted(demos.DSP_DIR.glob("*.h")), *sorted(demos.DSP_DIR.glob("*.cpp")),
+    files = [*demos.dsp_inputs(),
              directory / "Tools/Demos/maremba_renderer.cpp"]
     return {str(p.relative_to(directory)): demos.sha256(p) for p in files}
 

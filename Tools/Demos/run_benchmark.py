@@ -379,9 +379,14 @@ def convert_midi_to_events():
         (EVENTS_DIR / f"{key}.events").write_text(text)
 
 
+def dsp_inputs():
+    from review_dsp_snapshot import dsp_files
+    return [p.resolve() for p in dsp_files(DSP_DIR)]
+
+
 def compile_renderer():
     sources = sorted(DSP_DIR.glob("*.cpp"))
-    deps = [BASE_DIR / "maremba_renderer.cpp", *DSP_DIR.glob("*.h"), *sources]
+    deps = [BASE_DIR / "maremba_renderer.cpp", *dsp_inputs()]
     if not RENDERER_BIN.exists() or RENDERER_BIN.stat().st_mtime < max(p.stat().st_mtime for p in deps):
         subprocess.run(["clang++", "-std=c++17", "-O3", "-I", str(DSP_DIR.parent),
                         *(str(p) for p in sources), str(BASE_DIR / "maremba_renderer.cpp"),
@@ -555,9 +560,9 @@ def main():
     ensure_midi_files(args.download_missing)
     convert_midi_to_events()
     compile_renderer()
-    initial_dsp_hashes = {str(p): sha256(p) for p in DSP_DIR.iterdir() if p.suffix in (".h", ".cpp")}
+    initial_dsp_hashes = {str(p): sha256(p) for p in dsp_inputs()}
     results = [render_one(*job) for job in render_jobs(args.duration, args.full, args.oversampling)]
-    dsp_files = sorted(p for p in DSP_DIR.iterdir() if p.suffix in (".cpp", ".h"))
+    dsp_files = dsp_inputs()
     if {str(p): sha256(p) for p in dsp_files} != initial_dsp_hashes:
         raise RuntimeError("DSP changed during generation; rebuild and rerun to keep provenance honest")
     inputs = {str(p.relative_to(PROJECT_DIR)): sha256(p) for p in [*dsp_files, BASE_DIR / "maremba_renderer.cpp",

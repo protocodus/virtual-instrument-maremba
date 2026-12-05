@@ -16,6 +16,8 @@ import subprocess
 import sys
 import wave
 
+from review_dsp_snapshot import dsp_files
+
 DEMOS = Path(__file__).resolve().parent
 ROOT = DEMOS.parents[1]
 OUT = DEMOS / "Audio" / "limiter_comparison"
@@ -41,8 +43,7 @@ def dsp_dir(root):
 
 
 def hashes(root):
-    return {str(p.relative_to(root)): sha(p) for p in sorted(dsp_dir(root).iterdir())
-            if p.suffix in (".cpp", ".h")}
+    return {str(p.resolve().relative_to(root)): sha(p) for p in dsp_files(dsp_dir(root))}
 
 
 def baseline_source():
