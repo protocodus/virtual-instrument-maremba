@@ -96,13 +96,15 @@ def main():
     snapshot = output / "source"
     snapshot.mkdir()
     for path in SOURCES:
-        shutil.copy2(ROOT / path, snapshot / Path(path).name)
+        destination = snapshot / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / path, destination)
     compiler = shutil.which(args.compiler)
     if not compiler:
         raise SystemExit(f"Compiler not found: {args.compiler}")
     executable = output / "process"
     compile_command = [compiler, "-std=c++17", "-O3", "-Wall", "-Wextra", "-Werror",
-                       "-I", str(snapshot), str(snapshot / "OutputHeadroomReconstructionProbe.cpp"),
+                       "-I", str(snapshot / "Source/DSP"), str(snapshot / "Tests/OutputHeadroomReconstructionProbe.cpp"),
                        "-o", str(executable)]
     subprocess.run(compile_command, check=True)
     cases, waves = signals()
