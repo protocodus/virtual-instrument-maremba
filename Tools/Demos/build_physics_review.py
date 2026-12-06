@@ -5,7 +5,7 @@ Requires Python 3, numpy and clang++. Run after DSP editing has finished:
   python3 Tools/Demos/build_physics_review.py
 
 The initial baseline is /tmp/maremba-realism-baseline/DSP. Later runs preserve
-the review's sources/before/DSP unless --baseline explicitly chooses another.
+the review's sources/before/Source/DSP unless --baseline explicitly chooses another.
 Every WAV uses one common gain; optional browser RMS matching attenuates playback
 only. No numerical metric or generated clip implies a completed listening test.
 """
@@ -22,6 +22,8 @@ import wave
 
 import numpy as np
 
+import review_dsp_snapshot as snapshot
+
 
 PROJECT = Path(__file__).resolve().parents[2]
 MODELS = ("Imperial Rosewood", "Mayan Padauk", "Balafon Ancestral", "Kalimba Artisan")
@@ -36,11 +38,6 @@ SETUP_DESCRIPTIONS = {
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def source_hashes(directory):
-    return {p.name: sha256(p) for p in sorted(directory.iterdir())
-            if p.is_file() and p.suffix in (".cpp", ".h")}
 
 
 def db(value):
@@ -86,19 +83,7 @@ def write_wav(path, samples, rate, gain):
 
 
 def build_stage(stage, source, output, renderer):
-    hashes = source_hashes(source)
-    if "MarembaEngine.cpp" not in hashes:
-        raise RuntimeError(f"No DSP engine at {source}")
-    frozen = output / "sources" / stage / "DSP"
-    frozen.mkdir(parents=True, exist_ok=True)
-    if source.resolve() != frozen.resolve():
-        for old in frozen.iterdir():
-            if old.is_file() and old.suffix in (".h", ".cpp") and old.name not in hashes:
-                old.unlink()
-        for name in hashes:
-            shutil.copy2(source / name, frozen / name)
-    if hashes != source_hashes(source) or hashes != source_hashes(frozen):
-        raise RuntimeError(f"DSP changed while freezing {stage}; rerun after editing finishes")
+    frozen, hashes = snapshot.freeze_dsp(source, output, stage)
     binary = output / f"renderer-{stage}"
     command = ["clang++", "-std=c++17", "-O3", "-Wall", "-Wextra", "-Werror",
                "-I", str(frozen), str(renderer),
@@ -188,8 +173,7 @@ def main():
     if not np.isfinite(args.gain) or args.gain <= 0:
         parser.error("--gain must be finite and positive")
     output = args.output.resolve()
-    persistent = output / "sources/before/DSP"
-    baseline = args.baseline or (persistent if persistent.is_dir() else Path("/tmp/maremba-realism-baseline/DSP"))
+    baseline = args.baseline or snapshot.saved_baseline(output)
     if not baseline.is_dir():
         parser.error("--baseline must name the frozen pre-change DSP directory")
     output.mkdir(parents=True, exist_ok=True)
@@ -200,6 +184,7 @@ def main():
     frozen_renderer.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(renderer, frozen_renderer)
     shutil.copy2(Path(__file__), output / "sources" / Path(__file__).name)
+    shutil.copy2(snapshot.__file__, output / "sources" / "review_dsp_snapshot.py")
     report = {
         "scope": "Native DSP A/B review; no Reason host recording or completed listening assessment",
         "common_playback_gain": args.gain, "common_playback_gain_db": db(args.gain),
@@ -237,7 +222,7 @@ def main():
                     "setup": setup, "setup_label": label, "stage": stage.title(),
                     "seconds": len(samples) / manifest["sample_rate"], **measured,
                     "wav_sha256": sha256(wav), "raw_sha256": sha256(raw_file)}
-    if source_hashes(PROJECT / "Source/DSP") != report["source_sha256"]["after"]:
+    if snapshot.source_hashes(PROJECT / "Source/DSP") != report["source_sha256"]["after"]:
         raise RuntimeError("Current DSP changed after freezing; rerun to review the final workspace version")
     report.update(score)
     for model, name in enumerate(MODELS):

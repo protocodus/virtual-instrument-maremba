@@ -15,6 +15,7 @@ import random
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +24,8 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from review_dsp_snapshot import dsp_files
 
 
 def engine_version():
@@ -237,7 +240,7 @@ def main():
     if args.compose_only:
         print(json.dumps([{ "title": p.title, "notes": len(p.notes), "seconds": d } for p, _, _, d in plans], indent=2))
         return
-    sources = sorted([*PROJECT.glob("Source/DSP/*.h"), *PROJECT.glob("Source/DSP/*.cpp")])
+    sources = [p.resolve() for p in dsp_files(PROJECT / "Source/DSP")]
     before = {str(p.relative_to(PROJECT)): sha(p) for p in sources}
     source_digest = hashlib.sha256(json.dumps(before, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     (output / ".build").mkdir(exist_ok=True)

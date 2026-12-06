@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include "../../External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/SlidingMinimum.h"
 #include "DspMath.h"
 #include "OutputPeakKernel.h"
 
@@ -44,7 +45,8 @@ public:
             group.gainHistory.fill(1.0);
             group.gainSum = mGainWindow;
             group.control = 1.0;
-            group.head = group.count = group.holdRemaining = 0;
+            group.minimum.Reset();
+            group.holdRemaining = 0;
         }
         mWrite = 0;
         mGainWrite = mFirWrite = 0;
@@ -125,31 +127,16 @@ public:
 
 private:
     struct GainState {
-        std::array<double, kCapacity> gainHistory{}, minimum{};
-        std::array<std::uint64_t, kCapacity> time{};
-        int head = 0, count = 0, holdRemaining = 0;
+        std::array<double, kCapacity> gainHistory{};
+        protocodus::dsp::dynamics::SlidingMinimum<double, kCapacity> minimum;
+        int holdRemaining = 0;
         double control = 1.0, gainSum = 97.0;
     };
 
     float UpdateGain(GainState& state, double peak, double ceiling) {
         const double required = peak > ceiling ? ceiling / peak : 1.0;
 
-        // Sliding minimum, amortized O(1), using preallocated circular storage.
-        // Keep each requirement for the entire lookahead/averaging window.
-        while (state.count && mFrame - state.time[state.head] >= static_cast<std::uint64_t>(mWindow)) {
-            state.head = (state.head + 1) % kCapacity;
-            --state.count;
-        }
-        while (state.count) {
-            const int last = (state.head + state.count - 1) % kCapacity;
-            if (state.minimum[last] < required) break;
-            --state.count;
-        }
-        const int tail = (state.head + state.count) % kCapacity;
-        state.minimum[tail] = required;
-        state.time[tail] = mFrame;
-        ++state.count;
-        const double held = state.minimum[state.head];
+        const double held = state.minimum.Push(required, mFrame, static_cast<std::size_t>(mWindow));
         // Hold through at least one 20 Hz half-cycle. Without this, recovery
         // between successive bass peaks modulates the waveform, even though
         // the ceiling is met. This hold adds no audio latency.

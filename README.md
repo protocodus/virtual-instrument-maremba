@@ -324,6 +324,8 @@ higher modes provide additional alias suppression for the physical sources.
 
 ## Build
 
+Initialize the shared DSP dependency with `git submodule update --init --recursive` before building.
+
 CMake 3.22+ and a C++20 compiler. Python 3 with NumPy, SciPy and mpmath adds
 the generator and measurement checks. The plug-in build fetches JUCE 8.0.14 and
 clap-juce-extensions at pinned commits (`MAREMBA_JUCE_PATH` and
