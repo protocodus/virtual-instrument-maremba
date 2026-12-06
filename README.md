@@ -238,7 +238,7 @@ rubber at ff, C2–C7), which none of this ships:
 ## Downloads
 
 <!-- build-download-begin -->
-**[Download main build 94](https://github.com/protocodus/virtual-instrument-maremba/actions/runs/47620647093/artifacts/15977117118)**, built from [`9528c6632c1d`](https://github.com/protocodus/virtual-instrument-maremba/commit/9528c6632c1d30501794116e13b00ae0b89c5efb). It holds the macOS, Windows and Linux packages, `SHA256SUMS` and `BUILD.txt`.
+**[Download main build 95](https://github.com/protocodus/virtual-instrument-maremba/actions/runs/47642272324/artifacts/15985789036)**, built from [`e9af4c77db52`](https://github.com/protocodus/virtual-instrument-maremba/commit/e9af4c77db52934017c6d36dbf134d3f22e2720f). It holds the macOS, Windows and Linux packages, `SHA256SUMS` and `BUILD.txt`.
 <!-- build-download-end -->
 
 ---
