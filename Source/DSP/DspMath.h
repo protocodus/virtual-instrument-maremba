@@ -2,9 +2,39 @@
 
 #include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Math/Builtins.h"
+#include "ProtocodusDSP/Math/FastMath.h"
 #include "ProtocodusDSP/Modal/ModalBank.h"
 
 namespace maremba {
+
+namespace dsp_math = protocodus::dsp::math;
+
+using dsp_math::Abs;
+inline int Abs(int x) noexcept { return x < 0 ? -x : x; }
+using dsp_math::Atan;
+using dsp_math::Atan2;
+using dsp_math::Ceil;
+using dsp_math::Clamp;
+using dsp_math::Copysign;
+using dsp_math::Cos;
+using dsp_math::Exp;
+using dsp_math::Exp2;
+using dsp_math::Floor;
+using dsp_math::IsSubnormal;
+using dsp_math::Log;
+using dsp_math::Log10;
+using dsp_math::Log2;
+using dsp_math::Lround;
+using dsp_math::Max;
+using dsp_math::Min;
+using dsp_math::Pow;
+using dsp_math::Round;
+using dsp_math::Sin;
+using dsp_math::SinCos;
+using dsp_math::Sqrt;
+using dsp_math::Tan;
+using dsp_math::Tanh;
+using dsp_math::Trunc;
 
 // Every per-sample constant in the engine was voiced at 44.1 kHz with 2x
 // oversampling. Rate-dependent coefficients are derived from that reference so
@@ -28,6 +58,13 @@ inline bool FastIsFinite(float x) noexcept { return protocodus::dsp::math::IsFin
 inline bool FastIsFinite(double x) noexcept { return protocodus::dsp::math::IsFinite(x); }
 inline float FastSqrt(float x) noexcept { return protocodus::dsp::math::Sqrt(x); }
 inline double FastSqrt(double x) noexcept { return protocodus::dsp::math::Sqrt(x); }
+
+using protocodus::dsp::math::MulAdd;
+using protocodus::dsp::math::MulSub;
+inline float MulAdd(float addend, float a, float b) noexcept { return addend + a * b; }
+inline float MulSub(float minuend, float a, float b) noexcept { return minuend - a * b; }
+inline double MulAdd(double addend, double a, double b) noexcept { return addend + a * b; }
+inline double MulSub(double minuend, double a, double b) noexcept { return minuend - a * b; }
 
 // Per-sample decay multiplier (y *= pole) voiced at the reference rate,
 // converted to fs with the same time constant.

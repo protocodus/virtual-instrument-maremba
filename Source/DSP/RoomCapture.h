@@ -5,10 +5,9 @@
 #include "CaptureGeometry.h"
 #include "RoomMicrophone.h"
 #include "EarlyReflectionScatter.h"
-#include "SimdLanes.h"
+#include "ProtocodusDSP/Math/Simd.h"
 #include <array>
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -34,11 +33,11 @@ public:
     using Paths = std::array<Path, kPaths>;
 
     static Paths Geometry(int type, CapturePoint source, int channel) {
-        const auto room = RoomDefinition(std::clamp(type, 0, 2));
+        const auto room = RoomDefinition(Clamp(type, 0, 2));
         const CapturePoint mic = RoomMicrophone(channel);
         Paths result{};
         const double d = CaptureDistance(source, mic);
-        result[0] = {d, d / kCaptureSpeedOfSound, kReferenceDistance / std::max(d, .01), -1};
+        result[0] = {d, d / kCaptureSpeedOfSound, kReferenceDistance / Max(d, .01), -1};
         for (int wall = 0; wall < 6; ++wall) {
             CapturePoint image = source;
             const int axis = wall / 2;
@@ -53,7 +52,7 @@ public:
             const double distance = CaptureDistance(image, mic);
             result[static_cast<size_t>(wall + 1)] = {
                 distance, distance / kCaptureSpeedOfSound,
-                kReferenceDistance / std::max(distance, .01), wall};
+                kReferenceDistance / Max(distance, .01), wall};
         }
         return result;
     }
@@ -62,8 +61,8 @@ public:
     // ringing from another model. No memory is resized by Process/Reset/rate
     // changes or room selection. The declared source catalog sizes the history.
     void Allocate(double maxRate, int maxSources = kMaxSources) {
-        mMaxRate = FastIsFinite(maxRate) ? std::max(8000.0, maxRate) : 192000.0;
-        mCapacity = std::clamp(maxSources, 1, kMaxSources);
+        mMaxRate = FastIsFinite(maxRate) ? Max(8000.0, maxRate) : 192000.0;
+        mCapacity = Clamp(maxSources, 1, kMaxSources);
         mHistorySeconds = .001;
         for (int type = 0; type < 3; ++type) {
             auto& room = mRoom[static_cast<size_t>(type)];
@@ -83,16 +82,16 @@ public:
                 const auto source = CaptureSourcePosition(id);
                 for (int channel = 0; channel < 2; ++channel) {
                     for (const auto& path : Geometry(type, source, channel))
-                        mHistorySeconds = std::max(mHistorySeconds, path.seconds);
-                    mHistorySeconds = std::max(mHistorySeconds, LateFeedSeconds(type, source, channel));
+                        mHistorySeconds = Max(mHistorySeconds, path.seconds);
+                    mHistorySeconds = Max(mHistorySeconds, LateFeedSeconds(type, source, channel));
                 }
             }
         }
         mHistorySeconds += .002; // interpolation/bounds margin, not acoustic delay
-        mStride = static_cast<int>(std::ceil(mHistorySeconds * mMaxRate)) + 4;
+        mStride = static_cast<int>(Ceil(mHistorySeconds * mMaxRate)) + 4;
         mHistory.assign(static_cast<size_t>(mStride) * static_cast<size_t>(mCapacity), 0.0f);
         mSource.resize(static_cast<size_t>(mCapacity));
-        SetSampleRate(std::min(48000.0, mMaxRate));
+        SetSampleRate(Min(48000.0, mMaxRate));
     }
 
     // Configuration, never per audio sample. False rejects an invalid slot or
@@ -121,8 +120,8 @@ public:
     }
 
     void SetSampleRate(double rate) {
-        mRate = FastIsFinite(rate) ? std::clamp(rate, 8000.0, mMaxRate) : std::min(48000.0, mMaxRate);
-        mSpan = std::min(mStride, static_cast<int>(std::ceil(mHistorySeconds * mRate)) + 3);
+        mRate = FastIsFinite(rate) ? Clamp(rate, 8000.0, mMaxRate) : Min(48000.0, mMaxRate);
+        mSpan = Min(mStride, static_cast<int>(Ceil(mHistorySeconds * mRate)) + 3);
         mFadeStep = static_cast<float>(1.0 / (.05 * mRate));
         for (auto& microphone : mMicrophone) microphone.SetSampleRate(mRate);
         for (int type = 0; type < 3; ++type) {
@@ -147,19 +146,19 @@ public:
             // not a claim of exact pressure or a fitted historical loudness.
             const auto def = RoomDefinition(type);
             const double volume = def.dimensions.x * def.dimensions.y * def.dimensions.z;
-            const double kappa = 6.0 * std::log(10.0) / room.voicing.decay.t500;
+            const double kappa = 6.0 * Log(10.0) / room.voicing.decay.t500;
             double kernelEnergy = 0.0;
             for (size_t branch = 0; branch < room.tail.size(); ++branch) {
                 double meanEnergy = 0.0;
                 for (double seconds : Voicing(type, branch).lines)
-                    meanEnergy += std::exp(-kappa * seconds) / 12.0;
+                    meanEnergy += Exp(-kappa * seconds) / 12.0;
                 // The 1/sqrt(2) readout sums decorrelated pressure fields, so
                 // their expected energies average rather than add coherently.
-                kernelEnergy += .5 * meanEnergy / std::max(1.0 - meanEnergy, 1.e-9);
+                kernelEnergy += .5 * meanEnergy / Max(1.0 - meanEnergy, 1.e-9);
             }
             const double diffuseEnergy = 4.0 * kPiD * kCaptureSpeedOfSound * kReferenceDistance * kReferenceDistance
-                / (volume * kappa) * std::exp(-kappa * 2.0 * MeanFlightSeconds(type));
-            room.tailGain = static_cast<float>(std::sqrt(diffuseEnergy / kernelEnergy));
+                / (volume * kappa) * Exp(-kappa * 2.0 * MeanFlightSeconds(type));
+            room.tailGain = static_cast<float>(FastSqrt(diffuseEnergy / kernelEnergy));
         }
         mMinDelay = kBlockFrames;
         for (auto& source : mSource) if (source.configured) ConfigureSource(source);
@@ -167,7 +166,7 @@ public:
     }
 
     void SetType(int type) {
-        mWanted = std::clamp(type, 0, 2);
+        mWanted = Clamp(type, 0, 2);
         if (mPristine) { mActive = mNext = mWanted; mFade = 1.0f; }
     }
     void Reset(bool resetMotion = true) {
@@ -209,14 +208,14 @@ private:
                          const int* sourceIds = nullptr, int sourceCount = 0) {
         left = right = 0.0f;
         if (mHistory.empty() || mSpan <= 1) return;
-        count = input ? std::clamp(count, 0, mCapacity) : 0;
+        count = input ? Clamp(count, 0, mCapacity) : 0;
         if (mFade >= 1.0f && mWanted != mActive) {
             mNext = mWanted; ResetRoom(mNext, false); mFade = 0.0f;
         }
         // Scan the contiguous excitation buffer, not515 large path structs.
         // Keep source IDs sorted so summation order remains exactly unchanged.
         bool added = false;
-        const int candidates = sourceIds ? std::clamp(sourceCount, 0, count) : count;
+        const int candidates = sourceIds ? Clamp(sourceCount, 0, count) : count;
         for (int candidate = 0; candidate < candidates; ++candidate) {
             const int id = sourceIds ? sourceIds[candidate] : candidate;
             if (id < 0 || id >= count) continue;
@@ -251,7 +250,7 @@ private:
             ProcessTail(mNext, RoomSums(mNext), k, wet[1]);
             for (int channel = 0; channel < 2; ++channel)
                 wet[0][channel] += mFade * (wet[1][channel] - wet[0][channel]);
-            mFade = std::min(1.0f, mFade + mFadeStep);
+            mFade = Min(1.0f, mFade + mFadeStep);
             if (mFade >= 1.0f) mActive = mNext;
         }
         left = mDirectSum[0][k] + wet[0][0]; right = mDirectSum[1][k] + wet[0][1];
@@ -276,14 +275,14 @@ public:
             double reflectedPower = 0.0;
             for (int wall = 0; wall < 6; ++wall)
                 reflectedPower += area[wall] * ReflectionPower(type, wall, frequencies[band], rate) / total;
-            times[static_cast<size_t>(band)] = -24.0 * std::log(10.0) * volume
-                / (kCaptureSpeedOfSound * total * std::log(std::clamp(reflectedPower, .001, .9999)));
+            times[static_cast<size_t>(band)] = -24.0 * Log(10.0) * volume
+                / (kCaptureSpeedOfSound * total * Log(Clamp(reflectedPower, .001, .9999)));
         }
         return {times[0],times[1],times[2],times[3]};
     }
     static double ReflectionPower(int type, int wall, double frequency, double rate) {
         const auto coefficients = ReflectionCoefficients(type, wall, rate);
-        const double c = std::cos(kTwoPiD * std::min(frequency,.45*rate) / rate);
+        const double c = Cos(kTwoPiD * Min(frequency,.45*rate) / rate);
         double power = coefficients.gain * coefficients.gain;
         for (const auto& s : coefficients.shelf)
             power *= (s.b0*s.b0+s.b1*s.b1+2.0*s.b0*s.b1*c)
@@ -303,7 +302,7 @@ public:
     // flushed every Process frame; its public delay storage is checked here.
     bool HasNoSubnormalState() const {
         for (const auto& microphone : mMicrophone) if (!microphone.HasNoSubnormalState()) return false;
-        const auto normal=[](auto value){return std::fpclassify(value)!=FP_SUBNORMAL;};
+        const auto normal=[](auto value){return !IsSubnormal(value);};
         for (float value : mHistory) if (!normal(value)) return false;
         for (const auto& room : mRoom) for (const auto& tail : room.tail)
             for (float value : tail.memory) if (!normal(value)) return false;
@@ -374,17 +373,17 @@ private:
         // materials set first-order reflections, diffuse decay and energy.
         // Floor is less absorbent; ceiling more absorbent than the wall panels.
         constexpr double absorption[3][4]={{.23,.17,.19,.27},{.30,.23,.26,.40},{.19,.135,.155,.225}};
-        const int t=std::clamp(type,0,2), w=std::clamp(wall,0,5);
+        const int t=Clamp(type,0,2), w=Clamp(wall,0,5);
         const double factor=w==4?.80:w==5?1.20:1.0;
         double gain[4];
-        for(int i=0;i<4;++i)gain[i]=std::sqrt(1.0-std::clamp(absorption[t][i]*factor,.001,.95));
+        for(int i=0;i<4;++i)gain[i]=FastSqrt(1.0-Clamp(absorption[t][i]*factor,.001,.95));
         WallCoefficients result;result.gain=gain[1];
         const auto lowShelf=[&](double hz,double dc) {
-            const double pole=2.0*rate*std::tan(kPiD*std::min(hz,.4*rate)/rate),k=2.0*rate;
+            const double pole=2.0*rate*Tan(kPiD*Min(hz,.4*rate)/rate),k=2.0*rate;
             return Shelf{(k+pole*dc)/(k+pole),(pole*dc-k)/(k+pole),(pole-k)/(k+pole)};
         };
         const auto highShelf=[&](double hz,double high) {
-            const double pole=2.0*rate*std::tan(kPiD*std::min(hz,.4*rate)/rate),k=2.0*rate;
+            const double pole=2.0*rate*Tan(kPiD*Min(hz,.4*rate)/rate),k=2.0*rate;
             return Shelf{(k*high+pole)/(k+pole),(pole-k*high)/(k+pole),(pole-k)/(k+pole)};
         };
         result.shelf={lowShelf(220.0,gain[0]/gain[1]),highShelf(2200.0,gain[2]/gain[1]),highShelf(7500.0,gain[3]/gain[2])};
@@ -426,7 +425,7 @@ private:
     }
     Tap MakeTap(double seconds,double gain) const {
         const double samples=seconds*mRate;
-        return {std::max(1,static_cast<int>(std::floor(samples))),static_cast<float>(samples-std::floor(samples)),static_cast<float>(gain)};
+        return {Max(1,static_cast<int>(Floor(samples))),static_cast<float>(samples-Floor(samples)),static_cast<float>(gain)};
     }
     void ConfigureSource(Source& source) {
         for(int type=0;type<3;++type)for(int channel=0;channel<2;++channel) {
@@ -438,7 +437,7 @@ private:
                     =MakeTap(geometry[static_cast<size_t>(wall+1)].seconds,geometry[static_cast<size_t>(wall+1)].gain);
             room.late[static_cast<size_t>(channel)]=MakeTap(LateFeedSeconds(type,source.position,channel),1.0);
         }
-        const auto shortest=[&](const Tap& tap){mMinDelay=std::min(mMinDelay,tap.delay);};
+        const auto shortest=[&](const Tap& tap){mMinDelay=Min(mMinDelay,tap.delay);};
         for(const auto& tap:source.direct)shortest(tap);
         for(const auto& room:source.room){
             for(const auto& channel:room.image)for(const auto& tap:channel)shortest(tap);
@@ -456,17 +455,22 @@ private:
     // One tap's block onto its sum, read from a run of history that does not
     // wrap: h[-1] is the frame before the run. With Lanes, four frames a
     // vector, each lane the scalar expression (Maremba.SimdKernel).
-    template<bool Lanes = MAREMBA_SIMD != 0>
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
+    template<bool Lanes = true>
+#else
+    template<bool Lanes = false>
+#endif
     static void InterpolateTap(const float* h, float fraction, float gain, int frames, float* out) {
         int k = 0;
-#if MAREMBA_SIMD
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
         if constexpr (Lanes) {
-            const Float4 fractions = SplatFloat4(fraction), gains = SplatFloat4(gain);
+            using dsp_math::Float4;
+            const Float4 fractions = Float4::Splat(fraction), gains = Float4::Splat(gain);
             for (; k + 4 <= frames; k += 4) {
-                const Float4 now = LoadFloat4(h + k), before = LoadFloat4(h + k - 1);
-                Float4 sum = LoadFloat4(out + k);
-                sum = MulAdd(sum, MulAdd(now, fractions, before - now), gains);
-                StoreFloat4(out + k, sum);
+                const Float4 now = Float4::Load(h + k), before = Float4::Load(h + k - 1);
+                Float4 sum = Float4::Load(out + k);
+                sum = dsp_math::MulAdd(sum, dsp_math::MulAdd(now, fractions, before - now), gains);
+                sum.Store(out + k);
             }
         }
 #endif

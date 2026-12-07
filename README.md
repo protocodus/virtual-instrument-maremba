@@ -32,6 +32,11 @@ shipping engine.
 
 ## Version history
 
+### 1.6.7 — 2026-12-07 — Shared output stage and Close FFT upgrade
+
+- **Output protection & latency (`OutputStage<7>`):** replaced `OutputHeadroom.h` / `OutputPeakKernel.h` with `ProtocodusDSP/Dynamics/OutputStage.h::OutputStage<7>` (`kTruePeakLimiter`: Main at `−1 dBFS`, Close L/R, Room L/R and Piezo at `0.94` / `−0.54 dBFS`). Look-ahead latency (`4 * int(rate / 2000)`) drops from `89` to `88` frames at `44.1 kHz` (`45 -> 44` at `22.05 kHz`, `177 -> 176` at `88.2 kHz`, `353 -> 352` at `176.4 kHz`) while remaining `96` frames at `48 kHz`. Overload limiting behavior changes slightly under heavy peaks due to float32 reduction tracking and strict per-channel `|sample| <= ceiling` clamping.
+- **Audio difference vs. 1.6.6:** moving Close capture's real-input FFT kernels (`RealFft` / `ComplexFft`) and the remaining engine math and filters off `libm` keeps timing and peak levels unchanged (peaks within `0.01 dB`), while the eight `48 kHz` demo renders null against `1.6.6` at `−58.6 dB` to `−88.8 dB` (`−67.3 dBFS` largest sample difference, on Kalimba Pick Sparkle).
+
 ### 1.6.6 — 2026-12-07 — Shared math and retuning helpers
 
 Shared elementary, rate-scaling and complex helpers replace duplicated DSP math
@@ -287,7 +292,7 @@ higher modes provide additional alias suppression for the physical sources.
   a room with geometric early paths and
   diffuse fields (Wood, Chamber, Hall), and a strain-reading piezo with its
   mounting and input circuit.
-- **Output** (`AnalogPreamp.h`, `AnalogLimiter.h`, `OutputHeadroom.h`,
+- **Output** (`AnalogPreamp.h`, `AnalogLimiter.h`, `ProtocodusDSP/Dynamics/OutputStage.h`,
   `MainCalibration.h`): Main drive with antiderivative antialiasing, Warmth tilt,
   calibrated Volume, an optional analog-modelled limiter and a 2 ms look-ahead
   headroom control on every output. Direct outputs bypass the Main stages.

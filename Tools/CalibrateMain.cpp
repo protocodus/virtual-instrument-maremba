@@ -7,7 +7,7 @@
 // envelope reduction in the RMS solution. No RMS controller enters the engine.
 // Usage: CalibrateMain CAPTURE_DIR [target_rms_dbfs=-27]
 #include "MainCalibration.h"
-#include "OutputHeadroom.h"
+#include "ProtocodusDSP/Dynamics/OutputStage.h"
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -22,17 +22,17 @@ constexpr double rate = 48000.;
 struct Measurement { double rms = 0, peak = 0, reduction = 0, loss = 0; };
 double Db(double x) { return 20 * std::log10(std::max(x, 1e-15)); }
 Measurement Measure(const std::vector<float>& samples, double gain) {
-    maremba::OutputHeadroom guard;
-    guard.SetSampleRate(rate);
+    protocodus::OutputStage<7> guard;
+    maremba::ConfigureMarembaOutputStage(guard, rate);
     Measurement result;
     double energy = 0, sourceEnergy = 0;
-    const int delay = guard.LatencyFrames(rate);
+    const int delay = guard.DelaySamples();
     const int frames = static_cast<int>(samples.size() / 2);
     for (int i = 0; i < frames; ++i) {
         std::array<float, 7> frame {};
         for (int channel = 0; channel < 2; ++channel)
             frame[channel] = static_cast<float>(samples[2*i + channel] * gain);
-        guard.Process(frame, maremba::kMainPeakCeiling);
+        guard.Process(frame);
         for (int channel = 0; channel < 2; ++channel) {
             const double x = frame[channel];
             energy += x*x;

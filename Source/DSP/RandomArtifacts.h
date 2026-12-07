@@ -1,9 +1,7 @@
 #pragma once
 
 #include "MarimbaModel.h"
-#include <algorithm>
 #include <cstdint>
-#include <cmath>
 
 namespace maremba {
 
@@ -62,7 +60,7 @@ struct StrikeCharacter {
 };
 
 inline StrikeCharacter GenerateStrikeCharacter(FastPRNG& prng, float variance) {
-    const double amount = std::isfinite(variance) ? std::clamp(variance, 0.0f, 100.0f) * 0.01 : 0.0;
+    const double amount = FastIsFinite(variance) ? Clamp(variance, 0.0f, 100.0f) * 0.01 : 0.0;
     // Widen partial balance (where the striker lands) and speed from the
     // first movement of the control, within the established force bounds.
     const double expressive = amount * (2.0 - amount);
@@ -107,9 +105,9 @@ inline StrikeArtifacts GenerateStrikeArtifacts(FastPRNG& prng, float velocity,
         float baseHardness, float artifactsAmount,
         EMarimbaModel model = EMarimbaModel::ImperialRosewood) {
     const auto response = GetInstrumentResponseProfile(model);
-    const float amount = std::clamp(artifactsAmount, 0.0f, 1.0f);
+    const float amount = Clamp(artifactsAmount, 0.0f, 1.0f);
     const float activity = amount * amount;
-    const float touch = std::clamp(velocity, 0.0f, 1.0f);
+    const float touch = Clamp(velocity, 0.0f, 1.0f);
     // Fixed draw count, including at zero. A/B control changes use the same
     // event sequence and audio-rate noise cannot affect playing decisions.
     const float position = prng.NextGaussian();
@@ -158,7 +156,7 @@ inline StrikeArtifacts GenerateStrikeArtifacts(FastPRNG& prng, float velocity,
     }
     art.brushDurationScale += 0.35f * detail.NextGaussian() * amount;
     art.brushDecayScale += 0.30f * detail.NextGaussian() * amount;
-    art.collisionPitchScale = std::exp2(0.35f * detail.NextGaussian() * amount);
+    art.collisionPitchScale = static_cast<float>(Exp2(0.35 * static_cast<double>(detail.NextGaussian() * amount)));
     art.collisionDecayScale += 0.40f * detail.NextGaussian() * amount;
     art.collisionGapScale += 0.20f * detail.NextGaussian() * amount;
     art.collisionPulseScale += 0.35f * detail.NextGaussian() * amount;

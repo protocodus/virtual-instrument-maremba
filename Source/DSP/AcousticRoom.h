@@ -1,10 +1,11 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Filters/Biquad.h"
+#include "ProtocodusDSP/Filters/Thiran.h"
 #include "RoomScatterMotion.h"
 #include <vector>
 #include <array>
-#include <cmath>
 #include <algorithm>
 
 namespace maremba {
@@ -44,23 +45,22 @@ inline float RoomExcitation(float x) { return FastAbs(x) <= 1.0e5f ? x : 0.0f; }
 class RoomBandLimit {
 public:
     void SetSampleRate(double cutoff, double rate) {
-        const double k = std::tan(kPiD * std::min(cutoff, 0.45 * rate) / rate);
-        const double norm = 1.0 / (1.0 + std::sqrt(2.0) * k + k * k);
-        mB0 = static_cast<float>(k * k * norm);
-        mA1 = static_cast<float>(2.0 * (k * k - 1.0) * norm);
-        mA2 = static_cast<float>((1.0 - std::sqrt(2.0) * k + k * k) * norm);
-        Reset();
+        mBiquad = protocodus::dsp::filters::Design(
+            protocodus::dsp::filters::Shape::LowPass,
+            Min(cutoff, 0.45 * rate),
+            1.0 / dsp_math::kSqrt2, 0.0, rate);
+        mBiquad.Clear();
     }
-    void Reset() { mS1 = mS2 = 0.0f; }
-    void FlushStates() { mS1 = FlushTiny(mS1); mS2 = FlushTiny(mS2); }
+    void Reset() { mBiquad.Clear(); }
+    void FlushStates() {
+        mBiquad.z1 = static_cast<double>(FlushTiny(static_cast<float>(mBiquad.z1)));
+        mBiquad.z2 = static_cast<double>(FlushTiny(static_cast<float>(mBiquad.z2)));
+    }
     float Process(float x) {
-        const float y = mB0 * x + mS1;
-        mS1 = 2.0f * mB0 * x - mA1 * y + mS2;
-        mS2 = mB0 * x - mA2 * y;
-        return y;
+        return static_cast<float>(mBiquad.Process(static_cast<double>(x)));
     }
 private:
-    float mB0 = 1.0f, mA1 = 0.0f, mA2 = 0.0f, mS1 = 0.0f, mS2 = 0.0f;
+    protocodus::dsp::filters::Biquad mBiquad;
 };
 
 // A band-limited room needs no oversampled rate, so it runs on a tick of
@@ -71,7 +71,7 @@ private:
 class RoomTick {
 public:
     // Highest tick rate for internal rates up to maxRate (sizes the delay memory).
-    static double MaxRate(double maxRate) { return std::min(maxRate, 2.0 * kMinRate); }
+    static double MaxRate(double maxRate) { return Min(maxRate, 2.0 * kMinRate); }
 
     void SetSampleRate(double sampleRate) {
         mFactor = 1;
@@ -119,19 +119,23 @@ private:
 class RoomFractionalDelay {
 public:
     void SetFraction(double fraction) {
-        const double d = std::clamp(fraction, 0.0, 1.0);
-        mCoefficient = static_cast<float>((1.0-d)/(1.0+d));
+        const double d = Clamp(fraction, 0.0, 1.0);
+        mCoefficient = static_cast<float>(d == 0.0 ? 1.0 : protocodus::dsp::filters::Thiran1Coefficient(d));
         Reset();
     }
     float Process(float input) {
-        const float output = mCoefficient * input + mState;
-        mState = FlushTiny(input - mCoefficient * output);
+        const float output = mThiran.Process(input, mCoefficient);
+        FlushStates();
         return output;
     }
-    void Reset() { mState = 0.0f; }
-    void FlushStates() { mState = FlushTiny(mState); }
+    void Reset() { mThiran.Reset(); }
+    void FlushStates() {
+        mThiran.x1 = FlushTiny(mThiran.x1);
+        mThiran.y1 = FlushTiny(mThiran.y1);
+    }
 private:
-    float mCoefficient = 1.0f, mState = 0.0f;
+    protocodus::dsp::filters::Thiran1<float> mThiran;
+    float mCoefficient = 1.0f;
 };
 
 // Short Schroeder allpass, H(z)=(D(z)-g)/(1-g*D(z)). External storage is
@@ -146,8 +150,8 @@ public:
     static constexpr float kMaximumCoefficient = .35f;
     void Configure(double delay, float coefficient) {
         mExactDelay = delay >= 1.0 ? delay : 0.0;
-        mDelay = mExactDelay > 0.0 ? static_cast<int>(std::floor(mExactDelay)) - 1 : 0;
-        mCoefficient = std::clamp(coefficient, -kMaximumCoefficient, kMaximumCoefficient);
+        mDelay = mExactDelay > 0.0 ? static_cast<int>(Floor(mExactDelay)) - 1 : 0;
+        mCoefficient = Clamp(coefficient, -kMaximumCoefficient, kMaximumCoefficient);
         const double fractional = mExactDelay > 0.0 ? mExactDelay - mDelay : 1.0;
         mFractionCoefficient = static_cast<float>((1.0 - fractional) / (1.0 + fractional));
         mImmediateCoefficient = (mFractionCoefficient - mCoefficient)
@@ -216,8 +220,8 @@ public:
         mLoopDiffuserSpan = 0;
         if (voicing.loopDiffusion) {
             for (int i = 0; i < kLines; ++i)
-                mLoopDiffuserSpan = std::max(mLoopDiffuserSpan,
-                    static_cast<int>(std::floor(voicing.lines[static_cast<size_t>(i)]
+                mLoopDiffuserSpan = Max(mLoopDiffuserSpan,
+                    static_cast<int>(Floor(voicing.lines[static_cast<size_t>(i)]
                         * maxRate * kLoopDiffuserRatios[static_cast<size_t>(i)])) + 1);
         }
         return static_cast<size_t>(kLines * mLineSpan + kDiffusers * mDiffuserSpan
@@ -238,14 +242,14 @@ public:
         for (int i = 0; i < kLines; ++i) {
             const double exact = voicing.lines[static_cast<size_t>(i)] * rate;
             mDelay[i] = allocated ? (fractionalTiming
-                ? std::clamp(static_cast<int>(std::floor(exact)), 1, mLineSpan-1)
+                ? Clamp(static_cast<int>(Floor(exact)), 1, mLineSpan-1)
                 : Samples(voicing.lines[static_cast<size_t>(i)], rate, mLineSpan)) : 1;
-            mFraction[i].SetFraction(exact - std::floor(exact));
-            const double loopDelay = mLoopDiffusionEnabled ? std::min(
+            mFraction[i].SetFraction(exact - Floor(exact));
+            const double loopDelay = mLoopDiffusionEnabled ? Min(
                 exact * kLoopDiffuserRatios[static_cast<size_t>(i)],
                 static_cast<double>(mLoopDiffuserSpan)) : 0.0;
             mLoopDiffuser[i].Configure(loopDelay, kLoopDiffuserCoefficients[static_cast<size_t>(i)]);
-            if (allocated) mLength = std::max(mLength, mDelay[i] + 1);
+            if (allocated) mLength = Max(mLength, mDelay[i] + 1);
             const double length = fractionalTiming ? exact : mDelay[i];
             all += length;
             if (i % 3 == 0) panels += length;
@@ -264,10 +268,10 @@ public:
         for (int d = 0; d < kDiffusers; ++d) {
             const double exact = voicing.diffusers[static_cast<size_t>(d)] * rate;
             mDiffuserDelay[d] = allocated ? (fractionalTiming
-                ? std::clamp(static_cast<int>(std::floor(exact)), 1, mDiffuserSpan-1)
+                ? Clamp(static_cast<int>(Floor(exact)), 1, mDiffuserSpan-1)
                 : Samples(voicing.diffusers[static_cast<size_t>(d)], rate, mDiffuserSpan)) : 1;
-            mDiffuserFraction[d].SetFraction(exact - std::floor(exact));
-            if (allocated) mDiffuserLength = std::max(mDiffuserLength, mDiffuserDelay[d] + 1);
+            mDiffuserFraction[d].SetFraction(exact - Floor(exact));
+            if (allocated) mDiffuserLength = Max(mDiffuserLength, mDiffuserDelay[d] + 1);
         }
         mDiffusion = static_cast<float>(voicing.diffusion);
         Reset();
@@ -403,14 +407,14 @@ private:
     // Samples for the longest of the delays at maxRate (plus the write cell).
     template <size_t N>
     static int Span(const std::array<double, N>& seconds, double maxRate) {
-        return static_cast<int>(std::ceil(*std::max_element(seconds.begin(), seconds.end()) * maxRate)) + 1;
+        return static_cast<int>(Ceil(*std::max_element(seconds.begin(), seconds.end()) * maxRate)) + 1;
     }
 
     // A delay rounded to whole samples (within half a sample of its time at every
     // rate). Retained for legacy room voicings; coherent new capture uses the
     // optional fractional timing to avoid rate-dependent narrowband resonances.
     static int Samples(double seconds, double rate, int span) {
-        return std::clamp(static_cast<int>(std::lround(seconds * rate)), 1, std::max(1, span - 1));
+        return Clamp(static_cast<int>(Lround(seconds * rate)), 1, Max(1, span - 1));
     }
 
     // Line gain g, low shelf (s + wz)/(s + wp) and high shelf (1 + s a)/(1 + s b),
@@ -419,11 +423,11 @@ private:
     // interact, so alternating the two closed-form fits converges in a few rounds).
     void FitAbsorption(int line, double seconds, const DecayProfile& p, double rate) {
         const double k = 2.0 * rate;
-        auto warped = [&](double hz) { const double w = k * std::tan(kPiD * hz / rate); return w * w; };
-        const double top = std::min(10000.0, 0.4 * rate);
+        auto warped = [&](double hz) { const double w = k * Tan(kPiD * hz / rate); return w * w; };
+        const double top = Min(10000.0, 0.4 * rate);
         const double w1 = warped(125.0), w2 = warped(500.0), w3 = warped(0.4 * top), w4 = warped(top);
         const double wp2 = warped(kLowShelfHz);
-        auto loss = [&](double t60) { return std::pow(10.0, -6.0 * seconds / t60); }; // power per pass
+        auto loss = [&](double t60) { return Pow(10.0, -6.0 * seconds / t60); }; // power per pass
         const double t1 = loss(p.t125), t2 = loss(p.t500), t3 = loss(p.t4k), t4 = loss(p.t10k);
         double g2 = t2, z2 = wp2, a2 = 0.0, b2 = 0.0;
         auto high = [&](double w) { return (1.0 + w * a2) / (1.0 + w * b2); };
@@ -431,19 +435,19 @@ private:
         for (int round = 0; round < 4; ++round) {
             const double r1 = t1 / high(w1) * (w1 + wp2), r2 = t2 / high(w2) * (w2 + wp2);
             g2 = (r1 - r2) / (w1 - w2);
-            z2 = g2 > 0.0 ? std::clamp(r1 / g2 - w1, 0.0, wp2) : wp2;
+            z2 = g2 > 0.0 ? Clamp(r1 / g2 - w1, 0.0, wp2) : wp2;
             g2 = t2 / (high(w2) * low(w2));
             const double s1 = t3 / (g2 * low(w3)), s2 = t4 / (g2 * low(w4));
             const double det = w3 * w4 * (s1 - s2);
             if (!(FastAbs(det) > 0.0)) { a2 = b2 = 0.0; continue; }
-            b2 = std::max(0.0, (w3 * (s2 - 1.0) - w4 * (s1 - 1.0)) / det);
-            a2 = std::clamp((s1 * w3 * (s2 - 1.0) - s2 * w4 * (s1 - 1.0)) / det, 0.0, b2);
+            b2 = Max(0.0, (w3 * (s2 - 1.0) - w4 * (s1 - 1.0)) / det);
+            a2 = Clamp((s1 * w3 * (s2 - 1.0) - s2 * w4 * (s1 - 1.0)) / det, 0.0, b2);
         }
         g2 = t2 / (high(w2) * low(w2));
         // Bilinear sections; the high shelf's b0 and the mixing's 1/2 join the gain
-        const double a = std::sqrt(a2) * k, b = std::sqrt(b2) * k;
-        const double g = 0.5 * std::sqrt(g2) * (1.0 + a) / (1.0 + b);
-        const double wz = std::sqrt(z2), wp = std::sqrt(wp2), den = k + wp;
+        const double a = Sqrt(a2) * k, b = Sqrt(b2) * k;
+        const double g = 0.5 * Sqrt(g2) * (1.0 + a) / (1.0 + b);
+        const double wz = Sqrt(z2), wp = Sqrt(wp2), den = k + wp;
         mLowB0[line] = static_cast<float>(g * (k + wz) / den);
         mLowB1[line] = static_cast<float>(g * (wz - k) / den);
         mLowA1[line] = static_cast<float>((wp - k) / den);
@@ -500,9 +504,9 @@ public:
 
     // Not realtime safe: reserve delay memory for rates up to maxSampleRate.
     void Allocate(double maxSampleRate) {
-        const double tickRate = RoomTick::MaxRate(std::max(maxSampleRate, 8000.0));
+        const double tickRate = RoomTick::MaxRate(Max(maxSampleRate, 8000.0));
         mTail.memory.assign(mTail.Layout(kTail, tickRate), 0.0f);
-        const size_t early = 2 * (static_cast<size_t>(std::ceil(kEarlySpan * tickRate)) + 1);
+        const size_t early = 2 * (static_cast<size_t>(Ceil(kEarlySpan * tickRate)) + 1);
         mEarlyL.assign(early, 0.0f);
         mEarlyR.assign(early, 0.0f);
         SetSampleRate(mSampleRate);
@@ -517,9 +521,9 @@ public:
         mTick.SetSampleRate(sampleRate);
         const double tickRate = mTick.Rate();
         mTail.SetSampleRate(kTail, tickRate);
-        mEarlyLength = std::min(static_cast<int>(kEarlySpan * tickRate) + 1, static_cast<int>(mEarlyL.size() / 2));
+        mEarlyLength = Min(static_cast<int>(kEarlySpan * tickRate) + 1, static_cast<int>(mEarlyL.size() / 2));
         auto tap = [&](double seconds) {
-            return mEarlyLength - std::clamp(static_cast<int>(std::lround(seconds * tickRate)), 1, std::max(1, mEarlyLength - 1));
+            return mEarlyLength - Clamp(static_cast<int>(Lround(seconds * tickRate)), 1, Max(1, mEarlyLength - 1));
         };
         for (int k = 0; k < kTaps; ++k) {
             mTapL[k] = tap(kEarlyL[k].seconds);

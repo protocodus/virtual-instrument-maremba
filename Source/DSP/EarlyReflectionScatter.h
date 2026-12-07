@@ -2,7 +2,6 @@
 #include "DspMath.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 
 namespace maremba {
@@ -17,13 +16,13 @@ public:
     static constexpr int kStages=4;
     size_t Layout(double meanDelaySeconds,double maximumRate){
         const auto seconds=Delays(meanDelaySeconds);size_t size=0;
-        for(int i=0;i<kStages;++i){mOffset[i]=size;mSpan[i]=std::max(2,int(std::ceil(seconds[i]*maximumRate))+1);size+=mSpan[i];}
+        for(int i=0;i<kStages;++i){mOffset[i]=size;mSpan[i]=Max(2,int(Ceil(seconds[i]*maximumRate))+1);size+=mSpan[i];}
         mSamples=size;return size;
     }
     void Configure(double meanDelaySeconds,double rate){
         if(mSamples==0)return;
         const auto seconds=Delays(meanDelaySeconds);
-        for(int i=0;i<kStages;++i)mDelay[i]=std::clamp(int(std::lround(seconds[i]*rate)),1,mSpan[i]);
+        for(int i=0;i<kStages;++i)mDelay[i]=Clamp(int(Lround(seconds[i]*rate)),1,mSpan[i]);
         mWrite.fill(0);
     }
     void Reset(float* memory){if(mSamples>0)std::fill(memory,memory+mSamples,0.f);mWrite.fill(0);}

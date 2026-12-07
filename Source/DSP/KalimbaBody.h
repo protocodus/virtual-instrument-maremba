@@ -1,9 +1,9 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 
 namespace maremba {
 
@@ -25,13 +25,13 @@ constexpr double kTineMaximumLength = 0.14;
 // compensation derived from that geometry must stop extrapolating with it.
 inline double MinimumTineGeometryFrequency() {
     return kTineReferenceFrequency
-         * std::pow(kTineReferenceLength / kTineMaximumLength, 1.0 / kTineLengthExponent);
+         * Pow(kTineReferenceLength / kTineMaximumLength, 1.0 / kTineLengthExponent);
 }
 
 inline TineGeometry GetTineGeometry(double fundamentalHz) {
-    const double f = std::clamp(fundamentalHz, 20.0, 20000.0);
-    const double length = std::clamp(kTineReferenceLength * std::pow(kTineReferenceFrequency / f,
-                                      kTineLengthExponent), 0.015, kTineMaximumLength);
+    const double f = Clamp(fundamentalHz, 20.0, 20000.0);
+    const double length = Clamp(kTineReferenceLength * Pow(kTineReferenceFrequency / f,
+                                kTineLengthExponent), 0.015, kTineMaximumLength);
     constexpr double width = 0.0045, thickness = 0.0011;
     return {length, 7850.0 * width * thickness, 200.0e9 * width * thickness * thickness * thickness / 12.0};
 }
@@ -44,7 +44,7 @@ inline double KalimbaTineSide(int noteNumber) {
     static constexpr int kNotes[17] = {86, 83, 79, 76, 72, 69, 65, 62, 60, 64, 67, 71, 74, 77, 81, 84, 88};
     int best = 8, distance = 1000;
     for (int i = 0; i < 17; ++i) {
-        const int d = std::abs(kNotes[i] - noteNumber);
+        const int d = Abs(kNotes[i] - noteNumber);
         if (d < distance) { distance = d; best = i; }
     }
     return (best - 8) / 8.0;
@@ -75,16 +75,17 @@ struct KalimbaPlatePickup {
     static constexpr double kBridgeX = .30, kBridgeY = .5;
     static constexpr double ModalMass() { return kDensity * kLength * kWidth * kThickness / 4.; }
     static double ForceProjection(int mode) {
-        return std::sin(mode * kPiD * kBridgeX) * std::sin(kPiD * kBridgeY);
+        return Sin(mode * kPiD * kBridgeX) * Sin(kPiD * kBridgeY);
     }
     static double StrainPerMetre(int mode) {
         const double hx = mode * kPiD * kPatchLength / (2 * kLength);
         const double hy = kPiD * kPatchWidth / (2 * kWidth);
-        const double phi = std::sin(mode * kPiD * kPatchX) * std::sin(kPiD * kPatchY)
-                         * (std::sin(hx) / hx) * (std::sin(hy) / hy);
+        const double phi = Sin(mode * kPiD * kPatchX) * Sin(kPiD * kPatchY)
+                         * (Sin(hx) / hx) * (Sin(hy) / hy);
         // Longitudinal strain -h/2*d2(phi)/dx2 averaged over the electrode.
         // Transverse/shear piezo response is outside this reference model.
-        return .5 * kThickness * std::pow(mode * kPiD / kLength, 2) * phi;
+        const double km = mode * kPiD / kLength;
+        return .5 * kThickness * (km * km) * phi;
     }
 };
 
@@ -104,23 +105,23 @@ struct HoleCover {
 
 inline HoleCover KalimbaHoleCover(double cover) {
     constexpr double kHoleRadius = 0.015, kBoard = 0.005, kPalmRatio = 4.0, kFrontShare = 2.0 / 3.0;
-    const double c = std::clamp(cover, 0.0, 1.0);
+    const double c = Clamp(cover, 0.0, 1.0);
     if (c <= 0.0) return {1.0, 1.0, 1.0};
-    const double height = 0.040 * std::pow(0.001 / 0.040, c);
+    const double height = 0.040 * Pow(0.001 / 0.040, c);
     const double open = kBoard + 2.0 * 0.61 * kHoleRadius;
-    const double ed = 0.61 * std::pow(kPalmRatio, 0.18) * std::pow(kHoleRadius / height, 0.39);
+    const double ed = 0.61 * Pow(kPalmRatio, 0.18) * Pow(kHoleRadius / height, 0.39);
     // Smooth the numerical transition of this empirical approximation. Its
     // old hard switch at .65 introduced a finite pitch/radiation jump during
     // a continuous palm movement. Keep both outside regions unchanged and
     // meet their slopes; this blend is not a new measured hand correction.
-    const double onset = std::clamp((ed - 0.61) / (0.65 - 0.61), 0.0, 1.0);
+    const double onset = Clamp((ed - 0.61) / (0.65 - 0.61), 0.0, 1.0);
     const double blend = onset * onset * (3.0 - 2.0 * onset);
-    double added = std::max(ed - 0.61, 0.0) * kHoleRadius * blend;
-    const double gap = kHoleRadius * kHoleRadius / (2.0 * height) * std::log(kPalmRatio);
-    added = std::max(added, gap * std::clamp((0.005 - height) / 0.004, 0.0, 1.0));
+    double added = Max(ed - 0.61, 0.0) * kHoleRadius * blend;
+    const double gap = kHoleRadius * kHoleRadius / (2.0 * height) * Log(kPalmRatio);
+    added = Max(added, gap * Clamp((0.005 - height) / 0.004, 0.0, 1.0));
     const double front = open / (open + added);            // front hole's conductance re open
     const double total = kFrontShare * front + (1.0 - kFrontShare);
-    return {std::sqrt(total), kFrontShare * front * front + (1.0 - kFrontShare), 0.4 + 0.6 * total};
+    return {FastSqrt(total), kFrontShare * front * front + (1.0 - kFrontShare), 0.4 + 0.6 * total};
 }
 
 // Relative bridge loss of a tine mode near the body's resonances: a note on
@@ -130,7 +131,7 @@ inline double KalimbaBodyLoading(double hz, double airCents = 0.0, double airCou
     double sum = 0.0;
     for (int k = 0; k < kKalimbaBodyModes; ++k) {
         const auto& mode = kKalimbaBody[k];
-        const double modeHz = k == 0 ? mode.hz * std::exp2(airCents / 1200.0) : mode.hz;
+        const double modeHz = k == 0 ? mode.hz * Exp2(airCents / 1200.0) : mode.hz;
         const double detune = hz / modeHz - modeHz / hz;
         sum += (k == 0 ? airCoupling : 1.0) * mode.gain / (1.0 + mode.q * mode.q * detune * detune);
     }
@@ -170,8 +171,8 @@ class KalimbaBody {
 public:
     void Configure(double sampleRate) {
         mRate = sampleRate > 8000.0 ? sampleRate : 44100.0;
-        mDcAlpha = std::exp(-kTwoPiD * 18.0 / mRate);
-        mDirectAlpha = std::exp(-kTwoPiD * 260.0 / mRate);
+        for (auto& dc : mDc) dc.Set(mRate, 18.0);
+        mDirectAlpha = Exp(-kTwoPiD * 260.0 / mRate);
         mAppliedCover = -1.0;
         SetCover(mCover);
         for (int i = 0; i < 3; ++i) mPhysicalPlate[i].Configure(mRate, i + 1);
@@ -179,7 +180,7 @@ public:
 
     void Reset() {
         for (auto& mode : mModes) mode.y1 = mode.y2 = mode.z1 = mode.z2 = 0.0;
-        for (auto& dc : mDc) dc = DcBlocker{};
+        for (auto& dc : mDc) dc.Reset();
         mDirect = mSideDirect = 0.0;
         for (auto& mode : mPhysicalPlate) mode.Reset();
     }
@@ -188,13 +189,14 @@ public:
     // closes. The fixed board/air response keeps ringing without a cut.
     void ResetBloom() {
         for (auto& mode : mModes) mode.z1 = mode.z2 = 0.0;
-        mDc[2] = mDc[3] = DcBlocker{};
+        mDc[2].Reset();
+        mDc[3].Reset();
     }
 
     // Air mode tuning (cents) and coupling to the board (1 = as built).
     void SetAir(double cents, double coupling) {
-        cents = std::clamp(cents, -100.0, 100.0);
-        coupling = std::clamp(coupling, 0.0, 2.0);
+        cents = Clamp(cents, -100.0, 100.0);
+        coupling = Clamp(coupling, 0.0, 2.0);
         if (cents == mAirCents && coupling == mAirCoupling) return;
         mAirCents = cents;
         mAirCoupling = coupling;
@@ -204,7 +206,7 @@ public:
 
     // 0 = holes open, 1 = covered. Coefficients re-express ringing states.
     void SetCover(double cover) {
-        mCover = std::clamp(cover, 0.0, 1.0);
+        mCover = Clamp(cover, 0.0, 1.0);
         if (FastAbs(mCover - mAppliedCover) < 1.0e-4) return;
         mAppliedCover = mCover;
         for (int k = 0; k < kKalimbaBodyModes; ++k) {
@@ -212,18 +214,18 @@ public:
             double hz = spec.hz, q = spec.q, gain = spec.gain;
             if (k == 0) {
                 const HoleCover hand = KalimbaHoleCover(mCover);
-                hz *= std::exp2(mAirCents / 1200.0) * hand.frequency;
+                hz *= Exp2(mAirCents / 1200.0) * hand.frequency;
                 gain *= mAirCoupling * hand.radiation;
                 q /= hand.loss;
             }
             auto& mode = mModes[k];
-            const double w = kTwoPiD * std::min(hz, 0.45 * mRate) / mRate;
-            const double r = std::exp(-kPiD * hz / (q * mRate));
+            const double w = kTwoPiD * Min(hz, 0.45 * mRate) / mRate;
+            const double r = Exp(-kPiD * hz / (q * mRate));
             protocodus::dsp::modal::RetuneDirectResonatorState(mode.y1, mode.y2, mode.r, mode.w, r, w);
             protocodus::dsp::modal::RetuneDirectResonatorState(mode.z1, mode.z2, mode.r, mode.w, r, w);
             mode.r = r;
             mode.w = w;
-            mode.c = 2.0 * r * std::cos(w);
+            mode.c = 2.0 * r * Cos(w);
             mode.s = r * r;
             // Unity centre gain at every rate, times the mode's level.
             mode.b = gain * ResonatorDenominatorAt(r, w);
@@ -252,11 +254,11 @@ public:
         for (auto& mode : mPhysicalPlate) physicalStrain += mode.Process(drive.board);
         if (tensileStrain) *tensileStrain = physicalStrain;
         // The thumb's static hold is not sound: remove it.
-        const double hp = mDc[0].Process(drive.board, mDcAlpha);
-        const double hpAir = mDc[1].Process(drive.air, mDcAlpha);
-        const double hpBloom = mDc[2].Process(drive.bloom, mDcAlpha);
-        const double hpBloomAir = mDc[3].Process(drive.bloomAir, mDcAlpha);
-        const double hpSide = mDc[4].Process(drive.side, mDcAlpha);
+        const double hp = mDc[0].Process(drive.board);
+        const double hpAir = mDc[1].Process(drive.air);
+        const double hpBloom = mDc[2].Process(drive.bloom);
+        const double hpBloomAir = mDc[3].Process(drive.bloomAir);
+        const double hpSide = mDc[4].Process(drive.side);
         mSideDirect = mDirectAlpha * mSideDirect + (1.0 - mDirectAlpha) * hpSide;
         side = kSideSpread * (hpSide - mSideDirect);
         double airSum = 0.0, plateSum = 0.0, bloomAirSum = 0.0, bloomPlateSum = 0.0;
@@ -303,25 +305,24 @@ public:
             if (FastAbs(mode.z1) + FastAbs(mode.z2) < 1.0e-15) mode.z1 = mode.z2 = 0.0;
         }
         for (auto& dc : mDc)
-            if (FastAbs(dc.in) + FastAbs(dc.out) < 1.0e-15) dc = DcBlocker{};
+            if (FastAbs(dc.x1) + FastAbs(dc.y1) < 1.0e-15) dc.Reset();
         if (FastAbs(mDirect) < 1.0e-15) mDirect = 0.0;
         if (FastAbs(mSideDirect) < 1.0e-15) mSideDirect = 0.0;
     }
 
     bool HasNoSubnormalState() const {
-        const auto subnormal = [](double x) { return std::fpclassify(x) == FP_SUBNORMAL; };
         for (const auto& mode : mModes)
-            if (subnormal(mode.y1) || subnormal(mode.y2) || subnormal(mode.z1) || subnormal(mode.z2)) return false;
+            if (IsSubnormal(mode.y1) || IsSubnormal(mode.y2) || IsSubnormal(mode.z1) || IsSubnormal(mode.z2)) return false;
         for (const auto& dc : mDc)
-            if (subnormal(dc.in) || subnormal(dc.out)) return false;
+            if (IsSubnormal(dc.x1) || IsSubnormal(dc.y1)) return false;
         for (const auto& mode : mPhysicalPlate)
-            if (subnormal(mode.position) || subnormal(mode.velocity)) return false;
-        return !subnormal(mDirect) && !subnormal(mSideDirect);
+            if (IsSubnormal(mode.position) || IsSubnormal(mode.velocity)) return false;
+        return !IsSubnormal(mDirect) && !IsSubnormal(mSideDirect);
     }
 
     double Energy() const {
         double e = mDirect * mDirect + mSideDirect * mSideDirect;
-        for (const auto& dc : mDc) e += dc.out * dc.out;
+        for (const auto& dc : mDc) e += dc.y1 * dc.y1;
         for (const auto& mode : mModes)
             e += mode.y1 * mode.y1 + mode.y2 * mode.y2 + mode.z1 * mode.z1 + mode.z2 * mode.z2;
         // Squared equivalent force matches the nominal-force scale of the
@@ -339,14 +340,16 @@ private:
             const auto& spec = kKalimbaBody[index];
             const double omega = kTwoPiD * spec.hz, gamma = omega / (2 * spec.q);
             const double omega2 = omega * omega + gamma * gamma;
-            const double r = std::exp(-gamma / rate), c = std::cos(omega / rate), s = std::sin(omega / rate);
+            double c = 1.0, s = 0.0;
+            SinCos(omega / rate, s, c);
+            const double r = Exp(-gamma / rate);
             const double mass = KalimbaPlatePickup::ModalMass();
             const double projection = KalimbaPlatePickup::ForceProjection(index);
             e00 = r * (c + gamma * s / omega); e01 = r * s / omega;
             e10 = -r * omega2 * s / omega; e11 = r * (c - gamma * s / omega);
             // Exact held-force transition for M*q''+2M*gamma*q'+K*q=phi*F.
             stiffness = mass * omega2;
-            massOmega = mass * std::sqrt(omega2);
+            massOmega = mass * Sqrt(omega2);
             b0 = projection * (1 - e00) / stiffness;
             b1 = projection * r * s / (mass * omega);
             strainGain = KalimbaPlatePickup::StrainPerMetre(index);
@@ -368,24 +371,15 @@ private:
     // radiate a little more than the board (voiced), more toward the far mic.
     static constexpr double kHoleClose = 1.0, kHoleFar = 1.36;
     struct Mode { double y1 = 0.0, y2 = 0.0, z1 = 0.0, z2 = 0.0, c = 0.0, s = 0.0, b = 0.0, r = 0.0, w = 0.0; };
-    struct DcBlocker {
-        double in = 0.0, out = 0.0;
-        double Process(double x, double alpha) {
-            out = alpha * (out + x - in);
-            in = x;
-            return out;
-        }
-    };
     std::array<Mode, kKalimbaBodyModes> mModes{};
     // Legacy diagnostic pair (20 cm apart, 15 cm over the board). Production
     // uses the recording scene's centre-board and hole source geometry.
     static constexpr double kSideSpread = 0.18;
-    std::array<DcBlocker, 5> mDc{};   // board, air, bloom, bloom-air and side drives
+    std::array<protocodus::dsp::filters::DcBlocker, 5> mDc{};   // board, air, bloom, bloom-air and side drives
     double mSideDirect = 0.0;
     double mRate = 44100.0;
     double mCover = 0.0, mAppliedCover = -1.0;
     double mAirCents = 0.0, mAirCoupling = 1.0;
-    double mDcAlpha = 0.99;
     double mDirectAlpha = 0.9, mDirect = 0.0;
 };
 

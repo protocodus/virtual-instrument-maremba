@@ -2,8 +2,6 @@
 
 #include "MarimbaModel.h"
 #include "KalimbaBody.h"
-#include <algorithm>
-#include <cmath>
 
 namespace maremba {
 
@@ -20,7 +18,7 @@ constexpr int kCaptureSourceCount = 515;
 
 inline double CaptureDistance(CapturePoint a, CapturePoint b) {
     const double x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
-    return std::sqrt(x*x + y*y + z*z);
+    return FastSqrt(x*x + y*y + z*z);
 }
 constexpr CapturePoint CloseHeadCentre() { return {0.0, -.45, .40}; }
 // Listener faces +Y; anatomical left is -X. This is the player's perspective.
@@ -39,10 +37,10 @@ inline bool CaptureNaturalKey(int note) {
 // the width of actual generated keys plus a 5 mm gap, in two keyboard rows.
 inline double CaptureBarWidth(EMarimbaModel model, int note) {
     const auto* a = BarAnchors(model);
-    const double at = (std::clamp(static_cast<double>(note), a[0].midi, a[kBarAnchors-1].midi)
+    const double at = (Clamp(static_cast<double>(note), a[0].midi, a[kBarAnchors-1].midi)
                       - a[0].midi) / (a[1].midi - a[0].midi);
-    const int i = std::clamp(static_cast<int>(at), 0, kBarAnchors-2);
-    const double t = std::clamp(at-i, 0.0, 1.0);
+    const int i = Clamp(static_cast<int>(at), 0, kBarAnchors-2);
+    const double t = Clamp(at-i, 0.0, 1.0);
     return a[i].widthM + t * (a[i+1].widthM-a[i].widthM);
 }
 
@@ -53,7 +51,7 @@ inline CapturePoint CaptureSourcePosition(EMarimbaModel model, int midiNote) {
     }
     // Notes outside this five-octave rack transpose its end keys. They do not
     // move an imaginary microphone, or extrapolate a many-metre keyboard.
-    const int note = std::clamp(midiNote, 36, 96);
+    const int note = Clamp(midiNote, 36, 96);
     double centres[61]{};
     double end = 0.0;
     for (int n = 36; n <= 96; ++n) {
@@ -83,13 +81,13 @@ inline int HaloSourceNote(int note, bool tine) {
     return 36 + 12 * ((note - 36) / 12) + 5;
 }
 inline int CaptureSourceIndex(EMarimbaModel model, int note) {
-    return std::clamp(static_cast<int>(model), 0, 3) * kCaptureNotesPerModel + std::clamp(note, 0, 127);
+    return Clamp(static_cast<int>(model), 0, 3) * kCaptureNotesPerModel + Clamp(note, 0, 127);
 }
 inline CapturePoint CaptureSourcePosition(int index) {
     if (index == kCaptureFrameSource) return FrameSourcePosition();
     if (index == kCaptureBoardSource) return KalimbaBoardSourcePosition();
     if (index == kCaptureHoleSource) return KalimbaHoleSourcePosition();
-    index = std::clamp(index, 0, 511);
+    index = Clamp(index, 0, 511);
     return CaptureSourcePosition(static_cast<EMarimbaModel>(index/128), index%128);
 }
 

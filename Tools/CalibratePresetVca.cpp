@@ -19,7 +19,7 @@
 #include "FactoryPresets.h"
 #include "MainCalibration.h"
 #include "MainVolume.h"
-#include "OutputHeadroom.h"
+#include "ProtocodusDSP/Dynamics/OutputStage.h"
 
 #include <algorithm>
 #include <array>
@@ -187,7 +187,7 @@ Bank ReadBank(const fs::path& directory) {
         }
         Require(peak > 1e-12 && energy > 1e-18, "silent capture");
         capture.samplePeak = peak;
-        Require(peak < maremba::kMainPeakCeiling / maremba::output_peak::kMaximumL1,
+        Require(peak < maremba::kMainPeakCeiling / protocodus::dsp::dynamics::detail::kTruePeakMaximumL1,
                 "quiet capture is not safely below the guard detector threshold");
         Require(std::abs(Db(peak) - Number(value("main_peak_dbfs"), "capture peak")) < 1e-6 &&
                 std::abs(Db(std::sqrt(energy / count)) - Number(value("main_rms_dbfs"), "capture RMS")) < 1e-6,
@@ -208,9 +208,9 @@ float Scaled(const Capture& capture, std::size_t frame, int channel, double gain
 }
 
 Measurement Measure(const Capture& capture, float volume) {
-    maremba::OutputHeadroom guard;
-    guard.SetSampleRate(capture.rate);
-    const int delay = maremba::OutputHeadroom::LatencyFrames(capture.rate);
+    protocodus::OutputStage<7> guard;
+    maremba::ConfigureMarembaOutputStage(guard, capture.rate);
+    const int delay = guard.DelaySamples();
     const double gain = static_cast<double>(maremba::MainVolumeGain(volume)) / kQuietGain;
     const std::size_t frames = capture.samples.size() / 2;
     Measurement result;
@@ -220,7 +220,7 @@ Measurement Measure(const Capture& capture, float volume) {
         std::array<float, 7> frame {};
         frame[0] = Scaled(capture, i, 0, gain);
         frame[1] = Scaled(capture, i, 1, gain);
-        guard.Process(frame, maremba::kMainPeakCeiling);
+        guard.Process(frame);
         std::array<double, 2> source {};
         if (i >= static_cast<std::size_t>(delay)) {
             source[0] = Scaled(capture, i - delay, 0, gain);
@@ -258,8 +258,8 @@ Measurement Measure(const Capture& capture, float volume) {
 // may stop on their first qualifying sample; full metrics are always replayed
 // independently after the search. No alternate detector or gain law is used.
 bool Reaches(const Capture& capture, float volume, double target) {
-    maremba::OutputHeadroom guard;
-    guard.SetSampleRate(capture.rate);
+    protocodus::OutputStage<7> guard;
+    maremba::ConfigureMarembaOutputStage(guard, capture.rate);
     const double gain = static_cast<double>(maremba::MainVolumeGain(volume)) / kQuietGain;
     // Guard gain never exceeds unity. This exact float-rounded sample bound
     // rejects impossible low-VCA grid points without running the detector.
@@ -268,7 +268,7 @@ bool Reaches(const Capture& capture, float volume, double target) {
         std::array<float, 7> frame {};
         frame[0] = Scaled(capture, i, 0, gain);
         frame[1] = Scaled(capture, i, 1, gain);
-        guard.Process(frame, maremba::kMainPeakCeiling);
+        guard.Process(frame);
         if (std::max(std::abs(static_cast<double>(frame[0])), std::abs(static_cast<double>(frame[1]))) >= target)
             return true;
     }
@@ -375,7 +375,7 @@ int main(int argc, char** argv) {
                           << (reachable ? "first_sampled_crossing" : "exception_vca_at_maximum") << ','
                           << kGridSteps << ',' << coarsePoints << ',' << iterations << ','
                           << (reachable ? static_cast<double>(high) - low : 0.) << ','
-                          << maremba::OutputHeadroom::LatencyFrames(capture.rate);
+                          << protocodus::OutputStage<7>::DelayFor(capture.rate);
                 PrintMetrics(before[rate]);
                 PrintMetrics(after[rate]);
                 PrintMetrics(full[rate]);

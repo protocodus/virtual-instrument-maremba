@@ -8,6 +8,7 @@
 // --chords-only runs the identical dense-chord cases from the full matrix.
 // Safety does not assert equal timbre/level at physically extrapolated notes.
 #include "MarembaEngine.h"
+#include "MainCalibration.h"
 
 #include <algorithm>
 #include <array>
@@ -360,7 +361,7 @@ std::array<std::uint64_t, 7> denseChord(MarembaEngine& e, int model, double rate
     p.compAmount = 1; e.SetParameters(p);
     // Observe the audible 2 ms Amount transition after the common output
     // delay. Smooth headroom already applies during bypass and stays active.
-    limiterSettlesAt = Access::Clock(e) + maremba::OutputHeadroom::LatencyFrames(rate)
+    limiterSettlesAt = Access::Clock(e) + protocodus::OutputStage<7>::DelayFor(rate)
                      + std::ceil(.002 * rate) + 1;
     forSeconds(e, rate, .040);
     p.compAttack = attack == 1 ? 50 : 1; p.compRelease = release == 20 ? 500 : 20;
@@ -412,10 +413,10 @@ void limiterEngagement() {
                 float left, right;
                 limiter.Process(24, -12, left, right);
                 require(left == 24 && right == -12, "settled zero-amount limiter changed bypass signal");
-                maremba::OutputHeadroom headroom;
-                headroom.SetSampleRate(rate);
+                protocodus::OutputStage<7> headroom;
+                maremba::ConfigureMarembaOutputStage(headroom, rate, maremba::kDirectOutputCeiling);
                 const int interval = static_cast<int>(std::ceil(.005 * rate));
-                const int latency = maremba::OutputHeadroom::LatencyFrames(rate);
+                const int latency = protocodus::OutputStage<7>::DelayFor(rate);
                 double peak = 0;
                 for (int i = 0; i < 3 * interval; ++i) {
                     if (i == interval) limiter.SetAmount(amount);

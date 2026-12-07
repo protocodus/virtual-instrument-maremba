@@ -1,8 +1,6 @@
 #pragma once
 
 #include "DspMath.h"
-#include <algorithm>
-#include <cmath>
 
 namespace maremba {
 
@@ -43,14 +41,14 @@ public:
     // The mallet arrives at the bar surface with the given speed.
     void Start(const Setup& setup, double barDisplacement) {
         mSetup = setup;
-        mSetup.mass = std::max(setup.mass, 1.0e-4);
-        mSetup.dt = std::max(setup.dt, 1.0e-7);
+        mSetup.mass = Max(setup.mass, 1.0e-4);
+        mSetup.dt = Max(setup.dt, 1.0e-7);
         // Trapezoidal rule: over each step the head and the bar both feel the
         // mean of the previous and the new force, so a lossless contact keeps
         // its energy and delivers the same impulse at any rate.
         SetCompliance(setup.compliance);
         mPosition = barDisplacement;
-        mVelocity = std::max(setup.velocity, 0.0);
+        mVelocity = Max(setup.velocity, 0.0);
         mPrevious = 0.0;
         mForce = 0.0;
         mSamples = 0;
@@ -68,7 +66,7 @@ public:
     // the head can still be touching it. Keep that implicit response current
     // without restarting the head, its hysteresis history, or a held stroke.
     void SetCompliance(double compliance) {
-        mSetup.compliance = std::max(compliance, 0.0);
+        mSetup.compliance = Max(compliance, 0.0);
         mStepCompliance = .25 * mSetup.dt * mSetup.dt / mSetup.mass + .5 * mSetup.compliance;
     }
 
@@ -77,8 +75,8 @@ public:
     // head's motion, until Lift(). The pressed head's own hysteresis then
     // takes the bar's energy (c = lambda F), with the grip behind it.
     void Hold(double force, double grip) {
-        mHold = std::max(force, 0.0);
-        mGrip = std::max(grip, 0.0);
+        mHold = Max(force, 0.0);
+        mGrip = Max(grip, 0.0);
         mLifting = false;
     }
     // The hand eases off over a few milliseconds and lifts the stick away:
@@ -86,7 +84,7 @@ public:
     void Lift() {
         if (mHold <= 0.0 || mLifting) return;
         mLifting = true;
-        mLiftPole = std::exp(-mSetup.dt / kLiftSeconds);
+        mLiftPole = Exp(-mSetup.dt / kLiftSeconds);
     }
     bool Holding() const { return mActive && mHold > 0.0; }
     double HoldForce() const { return mActive ? mHold : 0.0; }   // the hand's push (N)
@@ -113,7 +111,7 @@ public:
             // Fibre slip changes the contact law itself. Include it in the
             // implicit balance: scaling the force afterwards would leave a
             // different compression from the one used to compute that force.
-            const double textureScale = std::max(0.0, 1.0 + texture);
+            const double textureScale = Max(0.0, 1.0 + texture);
             // h(d) = d + A Phi(d) - free is increasing in the compression d,
             // which lies in [0, free]: safeguarded Newton on d (a bracket that
             // stays small at any rate, unlike one on the force).
@@ -121,7 +119,7 @@ public:
             bool hiKnown = false;
             // Start from the compression that last sample's force would leave
             // (the force changes little between samples).
-            double d = std::clamp(free - mStepCompliance * mForce, lo, hi);
+            double d = Clamp(free - mStepCompliance * mForce, lo, hi);
             for (int iteration = 0; iteration < 60; ++iteration) {
                 double slope = 0.0;
                 const double h = d + mStepCompliance * (textureScale * Law(d, slope)) - free;
@@ -192,7 +190,7 @@ private:
     static double Power(double d, double p) {
         if (p == 1.5) return d * FastSqrt(d);
         if (p == 2.5) return d * d * FastSqrt(d);
-        return std::pow(d, p);
+        return Pow(d, p);
     }
 
     // Contact force and dF/dd at compression d (rate from the previous sample).
@@ -200,7 +198,7 @@ private:
         slope = 0.0;
         if (d <= 0.0) return 0.0;
         const double rate = (d - mPrevious) / mSetup.dt;
-        const double damping = std::max(0.0, 1.0 + mSetup.hysteresis * rate);
+        const double damping = Max(0.0, 1.0 + mSetup.hysteresis * rate);
         const double base = mSetup.stiffness * Power(d, mSetup.exponent);
         double force = base * damping;
         slope = mSetup.exponent * base / d * damping
@@ -209,10 +207,10 @@ private:
             const double e = d - mSetup.coreDepth;
             const double core = mSetup.coreStiffness * Power(e, mSetup.coreExponent);
             force += core * damping;
-            slope += mSetup.coreExponent * core / std::max(e, 1.0e-12) * damping
+            slope += mSetup.coreExponent * core / Max(e, 1.0e-12) * damping
                    + core * mSetup.hysteresis / mSetup.dt * (damping > 0.0 ? 1.0 : 0.0);
         }
-        return std::max(force, 0.0);
+        return Max(force, 0.0);
     }
 
     Setup mSetup;

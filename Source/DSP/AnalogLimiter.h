@@ -1,8 +1,7 @@
 #pragma once
 
 #include "DspMath.h"
-#include <algorithm>
-#include <cmath>
+#include "ProtocodusDSP/Control/Smoother.h"
 
 namespace maremba {
 
@@ -60,13 +59,13 @@ public:
         amount = FiniteRange(amount, 0.0f, 1.0f, 0.25f);
         if (amount == mAmount) return;
         mAmount = amount;
-        const double activeAmount = std::max(0.0,
+        const double activeAmount = Max(0.0,
             (static_cast<double>(amount) - static_cast<double>(0.30f)) / (1.0 - static_cast<double>(0.30f)));
-        const double thresholdDb = -3.0 - 15.0 * std::pow(activeAmount, 1.4);
-        mThresholdTarget = static_cast<float>(std::pow(10.0, thresholdDb / 20.0));
+        const double thresholdDb = -3.0 - 15.0 * Pow(activeAmount, 1.4);
+        mThresholdTarget = static_cast<float>(Pow(10.0, thresholdDb / 20.0));
         // Fade the control's contribution in over 30--37%, avoiding a static
         // transfer jump just above the clean range as well as live clicks.
-        const double engagement = std::min(1.0, activeAmount * 10.0);
+        const double engagement = Min(1.0, activeAmount * 10.0);
         mEngagementTarget = static_cast<float>(engagement * engagement * (3.0 - 2.0 * engagement));
         // Configuration before a first strike, and an explicit Reset, are
         // immediately settled. Live bypass changes crossfade over 2 ms.
@@ -79,9 +78,9 @@ public:
     void Process(float inL, float inR, float& outL, float& outR) {
         mHasProcessed = true;
         if (mEngagement < mEngagementTarget)
-            mEngagement = std::min(mEngagementTarget, mEngagement + mEngagementStep);
+            mEngagement = Min(mEngagementTarget, mEngagement + mEngagementStep);
         else if (mEngagement > mEngagementTarget)
-            mEngagement = std::max(mEngagementTarget, mEngagement - mEngagementStep);
+            mEngagement = Max(mEngagementTarget, mEngagement - mEngagementStep);
 
         if (mEngagement == 0.0f) {
             // Exact zero bypass, without stale control charge on re-enabling.
@@ -92,15 +91,12 @@ public:
             return;
         }
 
-        mThreshold += mParameterAlpha * (mThresholdTarget - mThreshold);
-        // The makeup follows this value, and at high internal rates the float
-        // smoother stalls up to ~3e-4 short of its target: land it exactly.
-        if (FastAbs(mThresholdTarget - mThreshold) < 1.0e-3f * mThresholdTarget)
-            mThreshold = mThresholdTarget;
-        const float peak = std::max(FastAbs(inL), FastAbs(inR));
+        mThreshold = protocodus::dsp::control::SettlingGlide(
+            mThreshold, mThresholdTarget, mParameterAlpha, 1.0e-3f * mThresholdTarget);
+        const float peak = Max(FastAbs(inL), FastAbs(inR));
         // Bound control voltage well beyond the engine's valid signal range;
         // even a finite input near FLT_MAX must not poison capacitor state.
-        const float normalizedPeak = std::min(peak / mThreshold, 1.0e6f);
+        const float normalizedPeak = Min(peak / mThreshold, 1.0e6f);
         const float demand = RectifiedOverdrive(normalizedPeak - 1.0f);
 
         // The extra reservoir fills slowly, so an isolated strike releases
@@ -108,7 +104,7 @@ public:
         const float reservoirAlpha = demand > mReservoir
             ? mReservoirChargeAlpha : mReservoirReleaseAlpha;
         mReservoir += reservoirAlpha * (demand - mReservoir);
-        const float target = std::max(demand, 0.30f * mReservoir);
+        const float target = Max(demand, 0.30f * mReservoir);
         const float controlAlpha = target > mControl ? mAttackAlpha : mReleaseAlpha;
         mControl += controlAlpha * (target - mControl);
 
@@ -131,13 +127,13 @@ public:
 
     bool HasNoSubnormalState() const {
         for (float x : {mControl, mReservoir, mThreshold, mEngagement})
-            if (!FastIsFinite(x) || std::fpclassify(x) == FP_SUBNORMAL) return false;
+            if (!FastIsFinite(x) || IsSubnormal(x)) return false;
         return true;
     }
 
 private:
     static float FiniteRange(float x, float low, float high, float fallback) {
-        return FastIsFinite(x) ? std::max(low, std::min(high, x)) : fallback;
+        return FastIsFinite(x) ? Clamp(x, low, high) : fallback;
     }
 
     static float RectifiedOverdrive(float x) {
@@ -150,7 +146,7 @@ private:
     }
 
     float Alpha(double milliseconds) const {
-        return static_cast<float>(1.0 - std::exp(-1000.0 / (milliseconds * mSampleRate)));
+        return static_cast<float>(1.0 - Exp(-1000.0 / (milliseconds * mSampleRate)));
     }
 
     void UpdateBallistics() {

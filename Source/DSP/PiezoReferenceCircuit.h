@@ -2,8 +2,6 @@
 
 #include "DspMath.h"
 #include "MarimbaModel.h"
-#include <algorithm>
-#include <cmath>
 #include <initializer_list>
 
 namespace maremba {
@@ -24,7 +22,7 @@ struct ReferencePVDFPatch {
 
     static ReferencePVDFPatch ForModel(EMarimbaModel model) {
         if (model == EMarimbaModel::KalimbaArtisan) return {.0252, .024};
-        const auto patch = kBarPickupPatches[std::clamp(static_cast<int>(model), 0, 2)];
+        const auto patch = kBarPickupPatches[Clamp(static_cast<int>(model), 0, 2)];
         return {patch.lengthM, patch.widthM};
     }
     double Area() const { return lengthM * widthM; }
@@ -91,9 +89,9 @@ public:
         const double det = (g * wp + gf * wu) / c;
         const double discriminant = trace * trace - 4. * det;
         if (!(discriminant > 0) || !FastIsFinite(discriminant)) return false;
-        const double fast = .5 * (trace + std::sqrt(discriminant));
+        const double fast = .5 * (trace + FastSqrt(discriminant));
         const double slow = det / fast; // avoids cancellation in the slow pole
-        const double es = std::exp(-slow / fs), ef = std::exp(-fast / fs);
+        const double es = Exp(-slow / fs), ef = Exp(-fast / fs);
         const double difference = fast - slow;
         const double common = (es - ef) / difference;
         mE00 = common * a00 + (es * fast - ef * slow) / difference;
@@ -115,7 +113,7 @@ public:
         const double dq = chargeCoulombs - mCharge;
         double node = mE00 * mNode + mE01 * mOutput + mB0 * dq;
         double output = mE10 * mNode + mE11 * mOutput + mB1 * dq;
-        const double limited = std::clamp(std::clamp(output, mOutput - mSlewStep, mOutput + mSlewStep), -mRail, mRail);
+        const double limited = Clamp(Clamp(output, mOutput - mSlewStep, mOutput + mSlewStep), -mRail, mRail);
         if (limited != output) {
             // Physical amplifier overload only: the feedback capacitor cannot
             // keep a virtual ground when the amplifier reaches a rail/slew
@@ -133,8 +131,8 @@ public:
         if (FastAbs(mNode) < 1.e-18 && FastAbs(mOutput) < 1.e-18 && FastAbs(mCharge) < 1.e-27) Reset();
     }
     bool HasNoSubnormalState() const {
-        return std::fpclassify(mNode) != FP_SUBNORMAL && std::fpclassify(mOutput) != FP_SUBNORMAL
-            && std::fpclassify(mCharge) != FP_SUBNORMAL;
+        return !IsSubnormal(mNode) && !IsSubnormal(mOutput)
+            && !IsSubnormal(mCharge);
     }
 
 private:

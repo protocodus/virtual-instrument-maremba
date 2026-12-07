@@ -1,6 +1,8 @@
 // Binary float32 transport for measure_output_headroom.py. Processes the actual
-// OutputHeadroom header; checks all four linked groups before writing main L.
-#include "OutputHeadroom.h"
+// ProtocodusDSP OutputStage<7> true-peak limiter; checks all four linked groups
+// before writing main L.
+#include "MainCalibration.h"
+#include "ProtocodusDSP/Dynamics/OutputStage.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -20,8 +22,8 @@ int main(int argc, char** argv) {
         const auto count = std::fread(x.data(), sizeof(float), x.size(), input);
         if (count == 0) break;
         if (count != x.size()) return 4;
-        maremba::OutputHeadroom headroom;
-        headroom.SetSampleRate(rate);
+        protocodus::OutputStage<7> headroom;
+        maremba::ConfigureMarembaOutputStage(headroom, rate, maremba::kDirectOutputCeiling);
         for (int i = 0; i < frames; ++i) {
             const float right = -.37f * x[i];
             std::array<float, 7> frame{{x[i], right, x[i], right, x[i], right, x[i]}};

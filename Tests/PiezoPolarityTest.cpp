@@ -1,7 +1,6 @@
 // Public-engine contract for polarity: clean capture inversion, isolated
 // microphone paths and independently derived five-millisecond automation.
 #include "MarembaEngine.h"
-#include "OutputHeadroom.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -116,7 +115,7 @@ void livePolarity(double rate, int model, int quality) {
     const auto p = parameters(model, quality);
     const auto reference = render(rate, p), moving = render(rate, p, true);
     microphonesExact(reference, moving);
-    const int latency = OutputHeadroom::LatencyFrames(rate);
+    const int latency = protocodus::OutputStage<7>::DelayFor(rate);
     const int up = int(rate * .045) + latency, down = int(rate * .11) + latency;
     double error = 0, abruptError = 0, signal = 0;
     const double atDown = -1 + 2 * std::exp(-(down - up) / (rate * .005));

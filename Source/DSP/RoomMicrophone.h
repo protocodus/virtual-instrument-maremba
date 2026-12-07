@@ -3,7 +3,6 @@
 #include "DspMath.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 
 namespace maremba {
 
@@ -40,7 +39,7 @@ public:
 
     RoomPressureMicrophone() { SetSampleRate(48000.); }
     void SetSampleRate(double rate) {
-        mRate = FastIsFinite(rate) ? std::max(8000.,rate) : 48000.;
+        mRate = FastIsFinite(rate) ? Max(8000.,rate) : 48000.;
         // Factor the physical cubic into its vent pole and mechanical pair.
         const double L=kDiaphragmAcousticMass+kSlitAcousticMass;
         const double rc=kVentResistance*kCavityCompliance;
@@ -54,8 +53,8 @@ public:
         // At unsupported low rates the ordinary Tustin mapping remains stable.
         // This discretization preserves the resonance, with the usual bounded
         // bilinear phase/frequency warping elsewhere; it adds no pure delay.
-        const double omega=std::sqrt(C);
-        const double k=omega<.9*kPiD*mRate ? omega/std::tan(omega/(2.*mRate)) : 2.*mRate;
+        const double omega=FastSqrt(C);
+        const double k=omega<.9*kPiD*mRate ? omega/Tan(omega/(2.*mRate)) : 2.*mRate;
         const double den=k*k+B*k+C;
         mMechanical={C/den,2.*C/den,C/den,2.*(C-k*k)/den,(k*k-B*k+C)/den};
         mVent=HighPass(vent,2.*mRate,1.);
@@ -64,7 +63,7 @@ public:
         const double outputR=kBufferOutputResistance+kLoadResistance;
         mOutput=HighPass(1./(outputR*kOutputCapacitance),2.*mRate,kLoadResistance/outputR);
         const double w=kTwoPiD*1000./mRate;
-        const double gain=std::sqrt(mMechanical.Power(w)*mVent.Power(w)*mInput.Power(w)*mOutput.Power(w));
+        const double gain=FastSqrt(mMechanical.Power(w)*mVent.Power(w)*mInput.Power(w)*mOutput.Power(w));
         mSensitivity=1./gain; // fixed capsule/buffer calibration at1kHz
         Reset();
     }
@@ -84,9 +83,11 @@ private:
         double Process(double x){const double y=b0*x+s1;s1=b1*x-a1*y+s2;s2=b2*x-a2*y;Flush();return y;}
         void Reset(){s1=s2=0.;}
         void Flush(){if(s1<1.e-24&&s1> -1.e-24)s1=0.;if(s2<1.e-24&&s2> -1.e-24)s2=0.;}
-        bool Normal()const{return std::fpclassify(s1)!=FP_SUBNORMAL&&std::fpclassify(s2)!=FP_SUBNORMAL;}
+        bool Normal()const{return !IsSubnormal(s1)&&!IsSubnormal(s2);}
         double Power(double w)const{
-            const double c=std::cos(w),s=std::sin(w),c2=std::cos(2*w),s2w=std::sin(2*w);
+            double c=1.0,s=0.0,c2=1.0,s2w=0.0;
+            SinCos(w,s,c);
+            SinCos(2*w,s2w,c2);
             const double nr=b0+b1*c+b2*c2,ni=b1*s+b2*s2w,dr=1.+a1*c+a2*c2,di=a1*s+a2*s2w;
             return (nr*nr+ni*ni)/(dr*dr+di*di);
         }

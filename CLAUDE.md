@@ -33,7 +33,8 @@ Protocodus portfolio standard kept in the project, not in this repository.
 ## Generated tables
 
 `BarModes.h`, `KalimbaModes.h`, `KalimbaMountShapes.h`, `ModalRadiation.h`'s
-kalimba cache, `OutputPeakKernel.h` and `CloseHrtf.h` are generated.
+kalimba cache, and `CloseHrtf.h` are generated (the 4× true-peak kernel once
+in `OutputPeakKernel.h` now lives in `ProtocodusDSP/Dynamics/OutputStage.h`).
 Change them only through their `Tests/generate_*.py` script, and keep each
 registered check passing. Three generators no longer match their shipped
 tables (README, Known gaps): bring a generator back to its table before using

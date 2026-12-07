@@ -1,7 +1,6 @@
 // Public-engine contract: ROOM maps knob travel to a squared capture gain.
 // The underlying room keeps rendering identically through mute and automation.
 #include "MarembaEngine.h"
-#include "OutputHeadroom.h"
 #include "AnalogPreamp.h"
 #include <algorithm>
 #include <array>
@@ -79,7 +78,7 @@ void checkStatic(double rate) {
     }
     const auto moving = render(rate, 0, true);
     checkDirect(reference, moving);
-    const int latency = OutputHeadroom::LatencyFrames(rate);
+    const int latency = protocodus::OutputStage<7>::DelayFor(rate);
     const int up = static_cast<int>(rate*.06)+latency;
     const int down = static_cast<int>(rate*.16)+latency;
     // The main DC blocker follows the coefficient, so a changing gain does

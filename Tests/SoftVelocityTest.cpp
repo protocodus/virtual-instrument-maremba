@@ -53,7 +53,7 @@ std::array<Hit, kHits> render(int model, int note, int velocity, int explicitCur
     engine.SetParameters(parameters);
     std::array<Hit, kHits> hits;
     std::array<float, 64> l{}, r{}, cl{}, cr{};
-    const int delay = OutputHeadroom::LatencyFrames(kRate);
+    const int delay = protocodus::OutputStage<7>::DelayFor(kRate);
     const double cutoff = 3 * 440 * std::exp2((note - 69) / 12.0);
     const double k = std::tan(3.14159265358979323846 * cutoff / kRate);
     const double b0 = 1 / (1 + std::sqrt(2.0) * k + k * k);

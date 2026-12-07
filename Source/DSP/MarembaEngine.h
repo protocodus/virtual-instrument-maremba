@@ -6,7 +6,7 @@
 #include "MainPickupAlignment.h"
 #include "AnalogPreamp.h"
 #include "AnalogLimiter.h"
-#include "OutputHeadroom.h"
+#include "ProtocodusDSP/Dynamics/OutputStage.h"
 #include "Oversampler.h"
 #include "RandomArtifacts.h"
 #include "SympatheticMesh.h"
@@ -255,7 +255,7 @@ private:
     MainPickupAlignment mMainPickup;
     AnalogPreamp mPreamp;
     AnalogLimiter mLimiter;
-    OutputHeadroom mOutputHeadroom;
+    protocodus::OutputStage<7> mOutputHeadroom;
     MonoOversampler mPiezoDecimator;
     std::array<bool, kNumDirectOuts> mDirectRunning{};
     SympatheticMesh mSympathetic;
@@ -298,6 +298,6 @@ static_assert(alignof(CaptureScene) <= 8, "CaptureScene must fit 8-byte Rack hea
 static_assert(alignof(CloseCapture) <= 8, "CloseCapture must fit 8-byte Rack heap alignment");
 static_assert(alignof(RoomCapture) <= 8, "RoomCapture must fit 8-byte Rack heap alignment");
 static_assert(alignof(SympatheticMesh) <= 8, "SympatheticMesh must fit 8-byte Rack heap alignment");
-static_assert(alignof(OutputHeadroom) <= 8, "OutputHeadroom must fit 8-byte Rack heap alignment");
+static_assert(alignof(protocodus::OutputStage<7>) <= 8, "OutputStage<7> must fit 8-byte Rack heap alignment");
 
 } // namespace maremba

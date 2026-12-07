@@ -1,4 +1,4 @@
-// The vector kernels of SimdLanes.h against the scalar loops they replace,
+// The vector kernels of ProtocodusDSP/Math/Simd.h against the scalar loops they replace,
 // bit for bit: the sympathetic receivers in pairs, the halo summed per source
 // run, the Close capture's butterflies, delays and spectrum sums, and the
 // Room's tap interpolation. Seeds, rates and lengths are fixed. Where the
@@ -190,6 +190,11 @@ int main() {
     for (double rate : {8000.0, 44100.0, 48000.0, 96000.0, 192000.0}) closeCapture(rate);
     roomTaps();
     std::printf("SimdKernel: %llu bit-exact checks, vector kernels %s\n",
-                static_cast<unsigned long long>(checks), MAREMBA_SIMD ? "on" : "off (scalar build)");
+                static_cast<unsigned long long>(checks),
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
+                "on");
+#else
+                "off (scalar build)");
+#endif
     return 0;
 }

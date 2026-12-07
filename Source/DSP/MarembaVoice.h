@@ -8,8 +8,8 @@
 #include "MalletContact.h"
 #include "SlackMembrane.h"
 #include "BuzzerRattle.h"
+#include "ProtocodusDSP/Filters/Biquad.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 
 namespace maremba {
@@ -151,7 +151,7 @@ private:
         double omega = 0.0;   // pole angle at the trigger-time tuning
         double w = 0.0;       // pole angle currently in c (tuning and bend applied)
         double cosOverR = 0.0, sinOverR = 0.0; // cached state-junction coordinate maps
-        double invSin2 = 0.0; // 1 / sin^2(w): converts the quadratic invariant to squared amplitude
+        double sinW = 0.0; // cached sin(w): for DirectResonatorEnergy without per-call sin
         double contact = 0.0; // mode shape at the contact (footprint-averaged)
         double toDisplacement = 0.0; // physical displacement per unit state
         bool idle = false;    // decayed below -300 dB and not driven: skipped
@@ -329,8 +329,7 @@ private:
     // shadow; that flow stays in the resonator and must not radiate as an
     // out-of-phase fundamental. Both are set at the strike: bent 2 semitones
     // up, the fundamental still lies about 20 dB down.
-    struct BuzzSection { double b0 = 0.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0, x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0; };
-    BuzzSection mBuzzFilter[3];
+    protocodus::dsp::filters::Biquad mBuzzFilter[3];
     float mBuzzAmount = 0.0f;
     // Kalimba Buzz: loose buzzers on the board, driven by the bridge motion.
     BuzzerRattle mBuzzer;

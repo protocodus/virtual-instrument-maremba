@@ -1,7 +1,6 @@
 // Nominal Main level at 85%, useful lower travel, and smoothed boost reserve.
 #include "MarembaEngine.h"
 #include "MainVolume.h"
-#include "OutputHeadroom.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -92,7 +91,7 @@ void Engine(double rate) {
     const auto moving = Render(rate, 0, true);
     for (int channel = 2; channel < 7; ++channel)
         Require(nominal[channel] == moving[channel], "Volume automation changes a direct capture");
-    const int delay = OutputHeadroom::LatencyFrames(rate);
+    const int delay = protocodus::OutputStage<7>::DelayFor(rate);
     const int up = static_cast<int>(rate * .06) + delay;
     const int down = static_cast<int>(rate * .16) + delay;
     const double alpha = 1 - std::exp(-1 / (.005 * rate));

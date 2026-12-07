@@ -3,8 +3,8 @@
 #include "DspMath.h"
 #include "MarimbaModel.h"
 #include "PiezoReferenceCircuit.h"
+#include "ProtocodusDSP/Filters/Biquad.h"
 #include <algorithm>
-#include <cmath>
 
 namespace maremba {
 
@@ -43,7 +43,7 @@ public:
     // preserves stored charge; the owner resets on instrument/rate changes.
     void Configure(double sampleRate, const Components& parts) {
         const double fs = FastIsFinite(sampleRate) && sampleRate >= 8000.0
-            ? std::min(sampleRate, 1536000.0) : kReferenceRate;
+            ? Min(sampleRate, 1536000.0) : kReferenceRate;
         const double capacitance = parts.sensorCapacitance + parts.cableCapacitance
                                  + parts.inputCapacitance;
         const double resistance = 1.0 / (1.0 / parts.inputResistance + 1.0 / parts.leakageResistance);
@@ -80,10 +80,10 @@ public:
             && FastAbs(mLpInput) < 1.0e-15 && FastAbs(mLpOutput) < 1.0e-15) Reset();
     }
     bool HasNoSubnormalState() const {
-        return std::fpclassify(mHpInput) != FP_SUBNORMAL
-            && std::fpclassify(mHpOutput) != FP_SUBNORMAL
-            && std::fpclassify(mLpInput) != FP_SUBNORMAL
-            && std::fpclassify(mLpOutput) != FP_SUBNORMAL;
+        return !IsSubnormal(mHpInput)
+            && !IsSubnormal(mHpOutput)
+            && !IsSubnormal(mLpInput)
+            && !IsSubnormal(mLpOutput);
     }
 
 private:
@@ -104,7 +104,7 @@ public:
     // Reset when a voice is reused for a different bar or its rate changes.
     void Configure(double sampleRate, EMarimbaModel model) {
         const double fs = FastIsFinite(sampleRate) && sampleRate >= 8000.0
-            ? std::min(sampleRate, 1536000.0) : kReferenceRate;
+            ? Min(sampleRate, 1536000.0) : kReferenceRate;
         // Repeated strikes commonly reuse the same sensor/circuit. Configure
         // only writes coefficients, so an identical configuration cannot
         // affect retained mechanical or capacitor state.
@@ -153,7 +153,7 @@ public:
         mAdcEnergyScale = mPostAdcGain * mPostAdcGain / (kAdcPeakVolts * kAdcPeakVolts);
         // Adhesive/sensor mass softens fast strain before charge conversion;
         // this mechanical bandwidth is separate from the buffer's RC pole.
-        const double lp = std::tan(kPiD * std::min(mount.adhesiveHz, fs * 0.38) / fs);
+        const double lp = Tan(kPiD * Min(mount.adhesiveHz, fs * 0.38) / fs);
         mLpPole = (1.0 - lp) / (1.0 + lp);
         mLpGain = lp / (1.0 + lp);
         mConfiguredRate = fs;
@@ -184,7 +184,7 @@ public:
         // input gain, automatic normalization, or a mode-dependent tone curve.
         static constexpr double gains[] = {2181.47148623013, 395.768425841642,
                                             931.534912056703, 1627.21817439378};
-        return gains[std::clamp(static_cast<int>(model), 0, 3)];
+        return gains[Clamp(static_cast<int>(model), 0, 3)];
     }
 
     // strain: signed sum of the modal motions at the mounting patch, using
@@ -212,12 +212,12 @@ public:
     // The declared patch does not grow with note length, so its assumed Cp
     // need not silently change with note. It is not a named sensor model.
     static BarPickupPatch BarElectrode(EMarimbaModel model) {
-        const int family = std::clamp(static_cast<int>(model), 0, 2);
+        const int family = Clamp(static_cast<int>(model), 0, 2);
         return kBarPickupPatches[family];
     }
 
     static double BarSurfaceStrain(const BarKey& key, int mode) {
-        return key.pickupStrain[std::clamp(mode, 0, kBarModes - 1)];
+        return key.pickupStrain[Clamp(mode, 0, kBarModes - 1)];
     }
 
     // Preserve the existing fully carved C4 fundamental's nominal audio
@@ -266,7 +266,7 @@ public:
         if (model == EMarimbaModel::MayanPadauk) { position = 0.29; width = 0.13; }
         if (model == EMarimbaModel::BalafonAncestral) { position = 0.20; width = 0.09; }
         if (tine) { position = 0.06; width = 0.075; }
-        mode = std::max(mode, 0);
+        mode = Max(mode, 0);
         // Above the tabulated roots both families approach sigma = 1 and
         // roots spaced by pi: free-free (m + 1.5) pi, cantilever (m + 0.5) pi.
         const BeamMode b = mode < 8 ? (tine ? cantilever[mode] : bar[mode])
@@ -274,11 +274,11 @@ public:
         const double beta0 = tine ? cantilever[0].root : bar[0].root;
         const double z = b.root * position;
         const double h = b.root * width * 0.5;
-        const double hyperbolic = 0.5 * ((1.0 - b.sigma) * std::exp(z)
-                                     + (1.0 + b.sigma) * std::exp(-z));
-        const double circular = std::cos(z) - b.sigma * std::sin(z);
-        const double hyperbolicAverage = (std::exp(h) - std::exp(-h)) / (2.0 * h);
-        const double circularAverage = std::sin(h) / h;
+        const double hyperbolic = 0.5 * ((1.0 - b.sigma) * Exp(z)
+                                     + (1.0 + b.sigma) * Exp(-z));
+        const double circular = Cos(z) - b.sigma * Sin(z);
+        const double hyperbolicAverage = (Exp(h) - Exp(-h)) / (2.0 * h);
+        const double circularAverage = Sin(h) / h;
         const double curvature = hyperbolic * hyperbolicAverage
                                + (tine ? 1.0 : -1.0) * circular * circularAverage;
         // Consistent polarity with ModalContactWeight's spatial convention;
@@ -309,8 +309,8 @@ public:
     bool HasNoSubnormalState() const {
         return mBody.HasNoSubnormalState() && mPatch.HasNoSubnormalState() && mCircuit.HasNoSubnormalState()
             && mChargeAmp.HasNoSubnormalState()
-            && std::fpclassify(mLpInput) != FP_SUBNORMAL
-            && std::fpclassify(mLpOutput) != FP_SUBNORMAL;
+            && !IsSubnormal(mLpInput)
+            && !IsSubnormal(mLpOutput);
     }
 
 private:
@@ -318,29 +318,19 @@ private:
         // Bandpass with unity centre gain and zero DC; passive resonances do
         // not amplify arbitrarily when the sample rate or damping changes.
         void Configure(double fs, double hz, double q) {
-            const double w = kTwoPiD * std::min(hz, fs * 0.38) / fs;
-            const double alpha = std::sin(w) / (2.0 * q);
-            const double inverse = 1.0 / (1.0 + alpha);
-            b0 = alpha * inverse;
-            a1 = -2.0 * std::cos(w) * inverse;
-            a2 = (1.0 - alpha) * inverse;
+            biquad.SetCoefficients(protocodus::dsp::filters::Design(
+                protocodus::dsp::filters::Shape::BandPass, Min(hz, fs * 0.38), q, 0.0, fs));
         }
-        double Process(double input) {
-            const double out = b0 * input + z1;
-            z1 = -a1 * out + z2;
-            z2 = -b0 * input - a2 * out;
-            return out;
-        }
-        void Reset() { z1 = z2 = 0.0; }
-        double StateEnergy() const { return z1 * z1 + z2 * z2; }
+        double Process(double input) { return biquad.Process(input); }
+        void Reset() { biquad.Clear(); }
+        double StateEnergy() const { return biquad.z1 * biquad.z1 + biquad.z2 * biquad.z2; }
         void FlushTiny() {
-            if (FastAbs(z1) < 1.0e-15 && FastAbs(z2) < 1.0e-15) Reset();
+            if (FastAbs(biquad.z1) < 1.0e-15 && FastAbs(biquad.z2) < 1.0e-15) Reset();
         }
         bool HasNoSubnormalState() const {
-            return std::fpclassify(z1) != FP_SUBNORMAL && std::fpclassify(z2) != FP_SUBNORMAL;
+            return !IsSubnormal(biquad.z1) && !IsSubnormal(biquad.z2);
         }
-        double b0 = 0.0, a1 = 0.0, a2 = 0.0;
-        double z1 = 0.0, z2 = 0.0;
+        protocodus::dsp::filters::Biquad biquad;
     };
 
     MountMode mBody, mPatch;

@@ -4,7 +4,6 @@
 #include <array>
 #include <vector>
 #include <algorithm>
-#include <cmath>
 
 namespace maremba {
 
@@ -14,10 +13,10 @@ namespace maremba {
 class RoomDelay {
 public:
     void Allocate(double maxRate, double seconds) {
-        mData.assign(static_cast<size_t>(std::ceil(maxRate * seconds)) + 4, 0.0f);
+        mData.assign(static_cast<size_t>(Ceil(maxRate * seconds)) + 4, 0.0f);
     }
     void Configure(double rate, double seconds) {
-        mLength = std::clamp(static_cast<int>(rate * seconds), 1, static_cast<int>(mData.size()));
+        mLength = Clamp(static_cast<int>(rate * seconds), 1, static_cast<int>(mData.size()));
         Reset();
     }
     void Reset() { std::fill(mData.begin(), mData.begin() + mLength, 0.0f); mIndex = 0; }
@@ -33,7 +32,7 @@ public:
         return y;
     }
     float Tap(float fraction) const {
-        int index = mIndex - std::clamp(static_cast<int>(mLength*fraction), 1, mLength);
+        int index = mIndex - Clamp(static_cast<int>(mLength*fraction), 1, mLength);
         if (index < 0) index += mLength;
         return mData[index];
     }
@@ -50,7 +49,7 @@ private:
 class ChamberRoom {
 public:
     void Allocate(double maxRate) {
-        mTail.memory.assign(mTail.Layout(kVoicing, RoomTick::MaxRate(std::max(maxRate, 8000.0))), 0.0f);
+        mTail.memory.assign(mTail.Layout(kVoicing, RoomTick::MaxRate(Max(maxRate, 8000.0))), 0.0f);
     }
     void SetSampleRate(double rate) {
         mBand.SetSampleRate(kBandwidthHz, rate);
@@ -106,7 +105,7 @@ public:
     void SetSampleRate(double rate) {
         for (size_t i=0;i<mInput.size();++i) mInput[i].Configure(rate,kInputTimes[i]);
         for (size_t i=0;i<mTank.size();++i) mTank[i].Configure(rate,kTankTimes[i]);
-        mAlpha = static_cast<float>(1.0-std::exp(-kTwoPiD*3600.0/rate));
+        mAlpha = static_cast<float>(1.0-Exp(-kTwoPiD*3600.0/rate));
         mBand.SetSampleRate(kBandwidthHz, rate);
         Reset();
     }
@@ -152,7 +151,7 @@ public:
         mFadeStep=static_cast<float>(1.0/(.05*rate)); Reset();
     }
     void SetType(int type) {
-        mWanted=std::clamp(type,0,2);
+        mWanted=Clamp(type,0,2);
         // A choice made before the first strike starts in that space directly.
         if (mPristine) { mActive=mNext=mWanted; mFade=1; }
     }
@@ -172,7 +171,7 @@ public:
         if (mFade<1) {
             float l=0,r=0; Wet(mNext,inL,inR,level,l,r);
             wetL += mFade*(l-wetL); wetR += mFade*(r-wetR);
-            mFade=std::min(1.0f,mFade+mFadeStep);
+            mFade=Min(1.0f,mFade+mFadeStep);
             if (mFade>=1) mActive=mNext;
         }
     }

@@ -2,7 +2,6 @@
 
 #include "DspMath.h"
 #include <algorithm>
-#include <cmath>
 
 namespace maremba {
 
@@ -37,9 +36,9 @@ class SlackMembrane {
 public:
     void Configure(double sampleRate, double formantHz, double quality) {
         const double fs = sampleRate > 8000.0 ? sampleRate : 88200.0;
-        const double h = 2.0 * 3.14159265358979323846 * std::clamp(formantHz, 50.0, 0.2 * fs) / fs;
+        const double h = kTwoPiD * Clamp(formantHz, 50.0, 0.2 * fs) / fs;
         mStep = h;
-        mLoss = h / (2.0 * std::max(quality, 0.3));
+        mLoss = h / (2.0 * Max(quality, 0.3));
         mForceStep = h * h / (2.0 * (1.0 + mLoss));
         mVelocityStep = h / (1.0 + mLoss);
         mInverseHalfStep = 2.0 / h;
@@ -96,7 +95,7 @@ public:
     }
     bool HasNoSubnormalState() const {
         for (double value : {mX, mV, mLinearX, mLinearV})
-            if (std::fpclassify(value) == FP_SUBNORMAL) return false;
+            if (IsSubnormal(value)) return false;
         return true;
     }
     // Twice the stored energy of both states: the voice's squared-amplitude

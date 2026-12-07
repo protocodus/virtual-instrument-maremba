@@ -2,9 +2,7 @@
 
 #include "KalimbaBody.h"
 #include "RoomAlgorithms.h"
-#include <algorithm>
 #include <array>
-#include <cmath>
 
 namespace maremba {
 
@@ -17,19 +15,25 @@ public:
         // Keyboard geometry is fixed. Evaluate the four trigonometric gains
         // once, not for every voice at every oversampled audio frame.
         for (int note = 0; note < 128; ++note) {
-            const float position = std::clamp((static_cast<float>(note) - 36.0f) / 60.0f, 0.0f, 1.0f);
+            const float position = Clamp((static_cast<float>(note) - 36.0f) / 60.0f, 0.0f, 1.0f);
             const float bipolar = (position - 0.5f) * 2.0f;
-            const float closeAngle = (bipolar * 0.45f + 0.5f) * 1.57079632679f;
-            const float farAngle = (bipolar * 0.25f + 0.5f) * 1.57079632679f;
-            mPan[note] = {std::cos(closeAngle), std::sin(closeAngle),
-                          std::cos(farAngle), std::sin(farAngle)};
+            const double closeAngle = (bipolar * 0.45 + 0.5) * dsp_math::kHalfPi;
+            const double farAngle = (bipolar * 0.25 + 0.5) * dsp_math::kHalfPi;
+            double sClose = 0.0, cClose = 1.0, sFar = 0.0, cFar = 1.0;
+            SinCos(closeAngle, sClose, cClose);
+            SinCos(farAngle, sFar, cFar);
+            mPan[note] = {static_cast<float>(cClose), static_cast<float>(sClose),
+                          static_cast<float>(cFar), static_cast<float>(sFar)};
             // A kalimba's tines lie across its bridge low in the middle,
             // rising outward to either side (KalimbaTineSide).
-            const float side = static_cast<float>(KalimbaTineSide(note));
-            const float tineClose = (side * 0.40f + 0.5f) * 1.57079632679f;
-            const float tineFar = (side * 0.25f + 0.5f) * 1.57079632679f;
-            mTinePan[note] = {std::cos(tineClose), std::sin(tineClose),
-                              std::cos(tineFar), std::sin(tineFar)};
+            const double side = KalimbaTineSide(note);
+            const double tineClose = (side * 0.40 + 0.5) * dsp_math::kHalfPi;
+            const double tineFar = (side * 0.25 + 0.5) * dsp_math::kHalfPi;
+            double stClose = 0.0, ctClose = 1.0, stFar = 0.0, ctFar = 1.0;
+            SinCos(tineClose, stClose, ctClose);
+            SinCos(tineFar, stFar, ctFar);
+            mTinePan[note] = {static_cast<float>(ctClose), static_cast<float>(stClose),
+                              static_cast<float>(ctFar), static_cast<float>(stFar)};
         }
     }
 
@@ -55,7 +59,7 @@ public:
                         float& accFarL, float& accFarR,
                         float& accPiezo)
     {
-        const auto& pan = (tine ? mTinePan : mPan)[std::clamp(noteNumber, 0, 127)];
+        const auto& pan = (tine ? mTinePan : mPan)[Clamp(noteNumber, 0, 127)];
         accCloseL += closeIn * pan.closeL;
         accCloseR += closeIn * pan.closeR;
         // Far microphones use the same softer keyboard panning as before.
@@ -107,9 +111,9 @@ public:
         // 5. Stereo Width (Mid-Side) on the main bus: 0 = mono, 1 = natural, 2 = wide.
         // The decorrelated room return is never widened past natural (side gain
         // min(width, 1)), so wide settings do not turn it side-heavy.
-        const float width = std::clamp(stereoWidth, 0.0f, 2.0f);
+        const float width = Clamp(stereoWidth, 0.0f, 2.0f);
         const float mid = (dryL + dryR + wetL + wetR) * 0.5f;
-        const float side = (dryR - dryL) * 0.5f * width + (wetR - wetL) * 0.5f * std::min(width, 1.0f);
+        const float side = (dryR - dryL) * 0.5f * width + (wetR - wetL) * 0.5f * Min(width, 1.0f);
         outMainL = mid - side;
         outMainR = mid + side;
     }

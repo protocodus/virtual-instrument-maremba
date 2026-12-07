@@ -211,7 +211,7 @@ void sharedPickupTail() {
             Access::LeaveOnlyPickup(*e);
             require(e->GetActiveVoiceCount() == 0, "tail fixture still contains a voice");
             if (changeModel) { p.model = 0; e->SetParameters(p); }
-            const int firstFrames = OutputHeadroom::LatencyFrames(setup.rate) + 64;
+            const int firstFrames = protocodus::OutputStage<7>::DelayFor(setup.rate) + 64;
             const auto tail = render(*e, firstFrames);
             double piezoEnergy = 0, acousticEnergy = 0;
             for (float value : tail[6]) piezoEnergy += value * value;

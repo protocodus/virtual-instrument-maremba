@@ -1,7 +1,6 @@
 #pragma once
 
-#include <algorithm>
-#include <cmath>
+#include "DspMath.h"
 #include <cstdint>
 
 namespace maremba {
@@ -54,7 +53,7 @@ inline const double* TuningPitchClassCents(int scale) {
     // Gyil keys 6-10 (C4..A4) re key 6, and Valimba keys 11-17 (C4..B4) re key 11.
     static constexpr double kGyil[12] = {0.0, 106.5, 213.1, 338.5, 464.0, 541.0, 618.0, 695.0, 817.5, 940.0, 1019.7, 1099.4};
     static constexpr double kValimba[12] = {0.0, 86.3, 172.7, 264.4, 356.2, 498.0, 572.6, 647.1, 715.7, 784.3, 899.8, 1015.4};
-    switch (std::clamp(scale, 0, static_cast<int>(ETuningScale::Count) - 1)) {
+    switch (Clamp(scale, 0, static_cast<int>(ETuningScale::Count) - 1)) {
         case 1: return kBala;
         case 2: return kTimbila;
         case 3: return kFive;
@@ -123,7 +122,7 @@ inline double MeasuredOffsetCents(int scale, const MeasuredKeys& keys, int note)
     int key = 0;
     for (int n = keys.firstNote; n < note; ++n)
         if (IsDegreeKey(scale, n + 1)) ++key;
-    return keys.cents[std::min(key, keys.count - 1)] - 100.0 * (note - keys.firstNote);
+    return keys.cents[Min(key, keys.count - 1)] - 100.0 * (note - keys.firstNote);
 }
 
 // A fixed deviation per key, about normally distributed with unit SD (the
@@ -167,7 +166,7 @@ inline double DegreeOffsetCents(int scale, int noteNumber) {
 // degree key's own tuning, or halfway along between the degree keys either
 // side (so chromatic runs rise).
 inline double TuningOffsetCents(int scale, int noteNumber) {
-    scale = std::clamp(scale, 0, static_cast<int>(ETuningScale::Count) - 1);
+    scale = Clamp(scale, 0, static_cast<int>(ETuningScale::Count) - 1);
     if (detail::IsDegreeKey(scale, noteNumber)) return detail::DegreeOffsetCents(scale, noteNumber);
     int lo = noteNumber - 1, hi = noteNumber + 1;
     while (!detail::IsDegreeKey(scale, lo)) --lo;

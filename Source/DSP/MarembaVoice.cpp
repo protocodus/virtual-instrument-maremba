@@ -8,7 +8,6 @@
 #include "KalimbaBody.h"
 #include "ProtocodusDSP/Math/Complex.h"
 #include <algorithm>
-#include <cmath>
 #include <initializer_list>
 
 namespace maremba {
@@ -35,7 +34,7 @@ constexpr double kModeDropFraction = 0.45;
 constexpr double kHighestModeHz = 19000.0;
 // Air modes per resonator that take part (see Trigger).
 constexpr int kAirModes = 1;
-inline double ModeLimit(double fs) { return std::min(fs * kModeDropFraction, kHighestModeHz); }
+inline double ModeLimit(double fs) { return Min(fs * kModeDropFraction, kHighestModeHz); }
 // Highest pole angle a retuned (pitch-bent) resonator may reach.
 constexpr double kMaxOmega = 0.98 * kPiD;
 // A voice whose summed squared resonator amplitude exceeds this (+40 dB, far
@@ -125,7 +124,7 @@ constexpr double kCharleoTrebleGapExponent = 1.0;
 constexpr double kCharleoTrebleFormantExponent = 0.35;
 inline double MembraneFormantScale(EMarimbaModel model, double f0) {
     const double r = f0 / 261.625565;
-    return std::pow(r, 0.15) * (model == EMarimbaModel::MayanPadauk ? std::pow(std::max(1.0, r), kCharleoTrebleFormantExponent) : 1.0);
+    return Pow(r, 0.15) * (model == EMarimbaModel::MayanPadauk ? Pow(Max(1.0, r), kCharleoTrebleFormantExponent) : 1.0);
 }
 
 // Radiated sizzle per unit buzzer ring amplitude (and its knock into the pickup).
@@ -201,19 +200,20 @@ inline void SinCosSmall(double a, double& s, double& c) {
         s = a * (1.0 - a2 / 6.0 * (1.0 - a2 / 20.0 * (1.0 - a2 / 42.0)));
         c = 1.0 - a2 / 2.0 * (1.0 - a2 / 12.0 * (1.0 - a2 / 30.0));
     } else {
-        s = std::sin(a);
-        c = std::cos(a);
+        SinCos(a, s, c);
     }
 }
 
 // Two-pole resonant noise filter, with unity gain at its specified centre at
 // every rate. The all-pole response, bandwidth and ringing poles are retained.
 inline void BandPass(double hz, double bandwidth, double fs, double& c, double& s, double& b) {
-    const double f = std::min(hz, fs * 0.45);
-    const double q = std::max(0.3, f / std::max(bandwidth, 1.0));
-    const double r = std::clamp(std::exp(-kPiD * f / (q * fs)), 0.0, 0.9999);
+    const double f = Min(hz, fs * 0.45);
+    const double q = Max(0.3, f / Max(bandwidth, 1.0));
+    const double r = Clamp(Exp(-kPiD * f / (q * fs)), 0.0, 0.9999);
     const double w = kTwoPiD * f / fs;
-    c = 2.0 * r * std::cos(w);
+    double sinW = 0.0, cosW = 1.0;
+    SinCos(w, sinW, cosW);
+    c = 2.0 * r * cosW;
     s = r * r;
     b = ResonatorDenominatorAt(r, w);
 }
@@ -304,16 +304,17 @@ void MarembaVoice::Release() {
 }
 
 void MarembaVoice::SetModeCoefficients(ModeState& mode, double omega) const {
-    const double w = std::clamp(omega, 1.0e-9, kMaxOmega);
-    const double sinW = std::sin(w);
+    const double w = Clamp(omega, 1.0e-9, kMaxOmega);
+    double sinW = 0.0, cosW = 1.0;
+    SinCos(w, sinW, cosW);
     mode.w = w;
-    mode.cosW = std::cos(w);
+    mode.cosW = cosW;
+    mode.sinW = sinW;
     mode.invSin = 1.0 / sinW;
     mode.cosOverR = mode.r > 0.0 ? mode.cosW / mode.r : 0.0;
     mode.sinOverR = mode.r > 0.0 ? 1.0 / (mode.invSin * mode.r) : 0.0;
     mode.c = 2.0 * mode.r * mode.cosW;
     mode.s = mode.r * mode.r;
-    mode.invSin2 = 1.0 / (sinW * sinW);
 }
 
 // A direct-form state pair (y1, y2) only means an amplitude and a phase for one
@@ -343,16 +344,17 @@ double MarembaVoice::TensionRadius(int mode, float tension) const {
     if (tension == 0.5f) return mNeutralModeRadius[mode];
     const double span = mTine ? 1.15 : mModel == EMarimbaModel::BalafonAncestral ? 1.35
                                   : mModel == EMarimbaModel::MayanPadauk ? 1.1 : 0.8;
-    const double upperWeight = 1.0 + 0.25 * std::min(mode, 4);
-    const double loss = mNeutralModeLoss[mode] * std::exp2((tension - 0.5) * span * upperWeight);
-    return std::exp(-std::max(loss, 6.907755 / (kMaxT60Seconds * mSampleRate)));
+    const double upperWeight = 1.0 + 0.25 * Min(mode, 4);
+    const double loss = mNeutralModeLoss[mode] * Exp2((tension - 0.5) * span * upperWeight);
+    return Exp(-Max(loss, 6.907755 / (kMaxT60Seconds * mSampleRate)));
 }
 
 // For y[n] = A r^n cos(wn + phi): y1^2 - c*y1*y2 + s*y2^2 = (A r^n sin w)^2, so
 // dividing by sin^2 w gives the squared amplitude independent of the phase.
 double MarembaVoice::ModeEnergy(const ModeState& mode) {
-    const double q = mode.y1 * mode.y1 - mode.c * mode.y1 * mode.y2 + mode.s * mode.y2 * mode.y2;
-    return q * mode.invSin2;
+    return mode.sinW > 0.0
+        ? protocodus::dsp::modal::DirectResonatorEnergy(mode.y1, mode.y2, mode.c, mode.s, mode.sinW)
+        : 0.0;
 }
 
 double MarembaVoice::FlushedModeEnergy(ModeState& mode) {
@@ -370,7 +372,7 @@ double MarembaVoice::MembraneEnergy() const {
 bool MarembaVoice::HasNoSubnormalState() const {
     auto clean = [](const ModeState& mode) {
         for (double v : { mode.y1, mode.y2 }) {
-            if (std::fpclassify(v) == FP_SUBNORMAL) return false;
+            if (IsSubnormal(v)) return false;
         }
         return true;
     };
@@ -399,7 +401,7 @@ double MarembaVoice::ComputeEnergy() const {
 
 void MarembaVoice::StartDamping() {
     if (!mActive) return;
-    const double pole = std::exp(-mHandDampRate / mSampleRate);
+    const double pole = Exp(-mHandDampRate / mSampleRate);
     if (!mDamping || pole < mHandDampPole) mHandDampPole = pole;
     mDamping = true;
     StartHand(kTransportDampShare);
@@ -407,7 +409,7 @@ void MarembaVoice::StartDamping() {
 
 void MarembaVoice::StartReleaseDamping() {
     if (!mActive) return;
-    const double pole = std::exp(-mReleaseDampRate / mSampleRate);
+    const double pole = Exp(-mReleaseDampRate / mSampleRate);
     if (!mDamping || pole < mHandDampPole) mHandDampPole = pole;
     mDamping = true;
     StartHand(1.0);
@@ -427,7 +429,7 @@ void MarembaVoice::StartHand(double strength) {
         mFingerTarget = kThumbRestTouch / kFingerStiffness * strength;
         mFingerStiffness = kFingerStiffness;
         mFingerDamping = kFingerDamping * strength;
-        mFingerRamp = 1.0 - std::exp(-1.0 / (kFingerLandingSeconds * mSampleRate));
+        mFingerRamp = 1.0 - Exp(-1.0 / (kFingerLandingSeconds * mSampleRate));
         return;
     }
     const double c = kPalmDamping * strength;
@@ -435,7 +437,7 @@ void MarembaVoice::StartHand(double strength) {
     double pole[kNumPitchedModes];
     for (int m = 0; m < mNumModes; ++m) {
         const double scale = kStateScale * mModes[m].toDisplacement;   // 1 / sqrt(modal mass)
-        pole[m] = std::exp(-0.5 * c * mHandShape[m] * scale * scale / mSampleRate);
+        pole[m] = Exp(-0.5 * c * mHandShape[m] * scale * scale / mSampleRate);
         stronger = stronger || pole[m] < mHandPole[m];
     }
     if (!stronger) return;
@@ -445,13 +447,13 @@ void MarembaVoice::StartHand(double strength) {
     // constant-Q loss approaches zero and can keep a stopped MIDI-0 voice's
     // membranes alive for tens of seconds. Bound that hand-damped lifetime
     // at the 20 Hz loss; every audible-range pole keeps its existing value.
-    const double airHz = std::max(20.0, mTube.omega * mSampleRate / kTwoPiD);
-    const double airLoss = mTube.r > 0.0 ? -std::log(mTube.r) * mSampleRate : 0.0;
-    mHandAirPole = std::exp(-std::max(0.0, kPiD * airHz / kPalmAirQ - airLoss) * strength / mSampleRate);
+    const double airHz = Max(20.0, mTube.omega * mSampleRate / kTwoPiD);
+    const double airLoss = mTube.r > 0.0 ? -Log(mTube.r) * mSampleRate : 0.0;
+    mHandAirPole = Exp(-Max(0.0, kPiD * airHz / kPalmAirQ - airLoss) * strength / mSampleRate);
     if (!mHandModes) {
         // The palm's landing: a soft pulse (through the stroke's point).
         mHandPulseImpulse = kPalmImpulse * strength;
-        mHandPulseSamples = std::max(2, static_cast<int>(std::lround(kPalmPulseSeconds * mSampleRate)));
+        mHandPulseSamples = Max(2, static_cast<int>(Lround(kPalmPulseSeconds * mSampleRate)));
         mHandPulseStep = 1.0 / mHandPulseSamples;
         mHandPulseSample = 0;
     }
@@ -460,14 +462,14 @@ void MarembaVoice::StartHand(double strength) {
 
 void MarembaVoice::StartFade(double seconds) {
     if (!mActive) return;
-    const float step = static_cast<float>(1.0 / std::max(1.0, seconds * mSampleRate));
+    const float step = static_cast<float>(1.0 / Max(1.0, seconds * mSampleRate));
     if (!mFading || step > mFadeStep) mFadeStep = step;
     mFading = true;
 }
 
 void MarembaVoice::Retune(float globalCents) {
     if (!mActive) return;
-    mPitchRatio = std::exp2(static_cast<double>(globalCents - mTriggerGlobalCents) / 1200.0);
+    mPitchRatio = Exp2(static_cast<double>(globalCents - mTriggerGlobalCents) / 1200.0);
     for (int m = 0; m < mNumModes; ++m) RetuneMode(mModes[m], mModes[m].omega * mPitchRatio);
     for (int n = 0; n < mNumTorsionModes; ++n) RetuneMode(mTorsion[n], mTorsion[n].omega * mPitchRatio);
     if (mHasLateral) RetuneMode(mLateral, mLateral.omega * mPitchRatio);
@@ -476,7 +478,7 @@ void MarembaVoice::Retune(float globalCents) {
     for (int i = 0; i < 2; ++i) {
         auto& mode = mBrushModes[i];
         if (mode.r > 0.0) RetuneMode(mode, mode.omega * mPitchRatio);
-        mBrushSin[i] = std::sin(mode.w);
+        mBrushSin[i] = Sin(mode.w);
     }
     UpdateContactCompliance();
     UpdateCavityCoupling();
@@ -490,7 +492,7 @@ void MarembaVoice::UpdateContactCompliance() {
         auto& mode = mModes[m];
         const double omegaSeconds = mode.w * mSampleRate;
         // Impulse J moves the state by S^2 * toDisplacement * phi * sin(w) / omega * J.
-        mode.force = kStateScale * kStateScale * mode.toDisplacement * mode.contact * std::sin(mode.w) / omegaSeconds;
+        mode.force = kStateScale * kStateScale * mode.toDisplacement * mode.contact * Sin(mode.w) / omegaSeconds;
         compliance += mode.contact * mode.toDisplacement * mode.force * mDt;
     }
     mContactCompliance = compliance;
@@ -502,8 +504,7 @@ void MarembaVoice::UpdateCavityCoupling() {
     for (int i = 0; i < mNumCavityModes; ++i) {
         mCavityAngleTarget[i] = mCavityRate[i] * mPitchRatio * mDt;
         if (!mCavityAngleRamp) mCavityAngle[i] = mCavityAngleTarget[i];
-        mCavityCos[i] = std::cos(mCavityAngle[i]);
-        mCavitySin[i] = std::sin(mCavityAngle[i]);
+        SinCos(mCavityAngle[i], mCavitySin[i], mCavityCos[i]);
     }
 }
 
@@ -524,8 +525,8 @@ void MarembaVoice::TuneOnResonator() {
     using Complex = protocodus::dsp::math::Complex;
     const double fs = mSampleRate;
     const double target = bar.omega * fs;
-    const Complex tube(std::log(mTube.r) * fs, mTube.omega * fs);
-    const double barLoss = std::log(bar.r) * fs;
+    const Complex tube(Log(mTube.r) * fs, mTube.omega * fs);
+    const double barLoss = Log(bar.r) * fs;
     const double kappa = 0.5 * mCavityRate[0];
     const auto modes = [&](double omegaBar, Complex lambda[2]) {
         const Complex lb(barLoss, omegaBar);
@@ -574,7 +575,7 @@ void MarembaVoice::TuneOnResonator() {
     constexpr double kStart = 0.15;
     const double length = target < kTwoPiD * 130.8 ? 1.0 : 0.3;
     const double hann = kTwoPiD / length;
-    const double span = target * (std::exp2(60.0 / 1200.0) - 1.0);
+    const double span = target * (Exp2(60.0 / 1200.0) - 1.0);
     const auto heard = [&](double bar) {
         Complex lambda[2];
         modes(bar, lambda);
@@ -629,7 +630,7 @@ void MarembaVoice::TuneOnResonator() {
     }
     if (FastIsFinite(x1) && FastAbs(e1) < FastAbs(e0) && FastAbs(x1 - omegaBar) < 0.02 * target) omegaBar = x1;
 
-    const double omega = std::clamp(omegaBar / fs, 1.0e-6, kMaxOmega);
+    const double omega = Clamp(omegaBar / fs, 1.0e-6, kMaxOmega);
     bar.omega = omega;
     ReconfigureMode(bar, bar.r, omega * mPitchRatio);
     UpdateContactCompliance();
@@ -650,8 +651,8 @@ double MarembaVoice::FingerForce(const double* predicted, double otherForce) {
     mFingerPreload += mFingerRamp * (mFingerTarget - mFingerPreload);
     double free = mContactCompliance * otherForce;
     for (int m = 0; m < mNumModes; ++m) free += mModes[m].contact * mModes[m].toDisplacement * predicted[m];
-    const double k = mFingerStiffness * mFingerPreload / std::max(mFingerTarget, 1.0e-12);
-    const double cd = mFingerDamping * mSampleRate * mFingerPreload / std::max(mFingerTarget, 1.0e-12);
+    const double k = mFingerStiffness * mFingerPreload / Max(mFingerTarget, 1.0e-12);
+    const double cd = mFingerDamping * mSampleRate * mFingerPreload / Max(mFingerTarget, 1.0e-12);
     // F = (k + c/dt) d_new - (c/dt) d_old with d_new = -(free + C F).
     double force = -((k + cd) * free + cd * mFingerCompression) / (1.0 + (k + cd) * mContactCompliance);
     // The pad lifts off gradually (soft tissue), not at a corner: a smooth
@@ -660,8 +661,7 @@ double MarembaVoice::FingerForce(const double* predicted, double otherForce) {
     const double touch = mFingerStiffness * mFingerPreload;
     if (touch > 0.0) {
         const double width = 0.2 * touch, z = (force + touch) / width;
-        const auto softplus = [](double v) { return v > 30.0 ? v : std::log1p(std::exp(v)); };
-        force = width * (softplus(z) - softplus(touch / width));
+        force = width * (dsp_math::Softplus(z) - dsp_math::Softplus(touch / width));
     }
     mFingerCompression = -(free + mContactCompliance * force);
     return force;
@@ -699,14 +699,14 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     mNoteNumber = noteNumber;
     mModel = model;
     mTine = model == EMarimbaModel::KalimbaArtisan;
-    mStriker = std::clamp(malletType, 0, kStrikerCount - 1);
+    mStriker = Clamp(malletType, 0, kStrikerCount - 1);
     const bool shaft = mStriker == kStrikerShaft;
     const bool pluck = mTine && mStriker < kStrikerShaft;   // a thumb on a tine
     mDeadStroke = options.deadStroke;
-    mVelocity = std::clamp(velocity, 0.01f, 1.0f);
+    mVelocity = Clamp(velocity, 0.01f, 1.0f);
     mSampleRate = sampleRate > 8000.0 ? sampleRate : kReferenceRate;
     mDt = 1.0 / mSampleRate;
-    mNoiseScale = std::sqrt(mSampleRate / kReferenceRate);
+    mNoiseScale = FastSqrt(mSampleRate / kReferenceRate);
     mSlapNoisePole = PoleAtRate(.995, mSampleRate);
     mTriggerGlobalCents = globalCents;
     mPitchRatio = 1.0;
@@ -721,31 +721,31 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     const StrikeArtifacts art = GenerateStrikeArtifacts(prng, mVelocity, malletHardness, artifactsAmount, model);
     mHandDampRate = params.handDampRate;
     mReleaseDampRate = params.releaseDampRate;
-    mHandDampPole = std::exp(-mHandDampRate / fs);
+    mHandDampPole = Exp(-mHandDampRate / fs);
 
     const double totalPitchCents = static_cast<double>(noteNumber - 69) * 100.0
                                  + globalCents + keyOffsetCents + art.pitchJitterCents;
-    const double f0 = 440.0 * std::exp2(totalPitchCents / 1200.0);
+    const double f0 = 440.0 * Exp2(totalPitchCents / 1200.0);
     mF0 = f0;
     const double midi = 69.0 + totalPitchCents / 100.0;
-    const double decayControl = std::clamp(static_cast<double>(decayMultiplier), 0.10, 8.0);
+    const double decayControl = Clamp(static_cast<double>(decayMultiplier), 0.10, 8.0);
     // Tines already sustain for several seconds at the natural setting.
     // Keep the short-to-middle taper, then spread only 1x..2x sustain over the
     // remaining knob travel. This also bounds the already-added Decay VOL.
     const double voicedDecay = mTine && decayControl > 1.0
         ? 1.0 + (decayControl - 1.0) / 7.0 : decayControl;
-    double decayScale = std::pow(voicedDecay, response.decayExponent) * variation.decayScale;
+    double decayScale = Pow(voicedDecay, response.decayExponent) * variation.decayScale;
     if (mTine) decayScale *= kKalimbaHeldBodyLifetime;
-    const double hardness = std::clamp(static_cast<double>(malletHardness + art.malletHardnessJitter), 0.0, 1.0);
-    const double position = std::clamp(static_cast<double>(strikePosition + positionOffset + art.strikePositionOffset)
+    const double hardness = Clamp(static_cast<double>(malletHardness + art.malletHardnessJitter), 0.0, 1.0);
+    const double position = Clamp(static_cast<double>(strikePosition + positionOffset + art.strikePositionOffset)
                                        + character.positionOffset, 0.03, 0.97);
-    const int mt = std::min(mStriker, 3);   // head (or thumb technique) of strikers 0-3
+    const int mt = Min(mStriker, 3);   // head (or thumb technique) of strikers 0-3
     // Coupling 0.7 is the instrument as built.
-    const double couplingShape = std::pow(std::clamp(static_cast<double>(resonatorCoupling), 0.0, 1.0) / 0.7, 0.75);
+    const double couplingShape = Pow(Clamp(static_cast<double>(resonatorCoupling), 0.0, 1.0) / 0.7, 0.75);
     // A tine's box: how firmly the bridge ties the tines to it scales what
     // leaves through the bridge (loss into the box, force on it).
     const double bridgeCoupling = 0.6 + 0.4 * couplingShape;
-    const double touch = std::pow(static_cast<double>(mVelocity), 1.25)
+    const double touch = Pow(static_cast<double>(mVelocity), 1.25)
                        * character.velocityScale * art.impulseScale;
     const double primaryShare = 1.0 - art.brushGain;
 
@@ -753,10 +753,10 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     // Modes, losses and readouts
     // ----------------------------------------------------------------------
     const int previousModes = isRestrike ? mNumModes : 0;
-    const float carving = std::clamp(options.carving, 0.0f, 1.0f);
+    const float carving = Clamp(options.carving, 0.0f, 1.0f);
     const bool sameRadiationCarving = mRadiationCarving == carving;
     mRadiationCarving = carving;
-    mMembraneTension = std::clamp(options.membraneTension, 0.0f, 1.0f);
+    mMembraneTension = Clamp(options.membraneTension, 0.0f, 1.0f);
     mNumModes = mTine ? kNumTineModes : kNumPitchedModes;
     BarKey key{};
     KalimbaMount mount{};
@@ -772,7 +772,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
         tineMass = tineGeometry.massPerLength * tineLength;
         tineStiffness = tineGeometry.bendingStiffness;
         // The fundamental's loss above the steel's own leaves through the bridge.
-        bridgeLoss0 = kPiD * f0 * std::max(TineFundamentalLossFactor(f0) - material.eta0, 0.0);
+        bridgeLoss0 = kPiD * f0 * Max(TineFundamentalLossFactor(f0) - material.eta0, 0.0);
         // Filing/relieving the tine at its support moves a stiff profile
         // toward the existing yielding-bridge instrument. A conservative
         // morph toward the rigid supported-beam spectrum gives Carving a
@@ -804,13 +804,13 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     // forces, cavity exchange or pickup strain. Tines sound through the box.
     const double acousticArea = mTine ? 1.0 : BarAcousticAreaScale(model, key.lengthM, key.widthM);
     const double footprint = mTine ? 0.02 : shaft ? GetShaftSpec(false).footprint
-        : GetMalletSpec(mt).footprint * (0.8 + 0.4 * std::pow(static_cast<double>(mVelocity), 0.4));
+        : GetMalletSpec(mt).footprint * (0.8 + 0.4 * Pow(static_cast<double>(mVelocity), 0.4));
     // A thumb presses within the last fifth of a tine: Position runs from
     // there (0) to the very tip (1), where the overtones are fully excited.
     // (A thumb lands within a millimetre or two of the same spot on a tine,
     // several times the spread of a mallet on a bar in relative terms.)
     const double spatialPosition = mTine
-        ? std::clamp(0.80 + 0.20 * std::clamp(static_cast<double>(strikePosition + positionOffset
+        ? Clamp(0.80 + 0.20 * Clamp(static_cast<double>(strikePosition + positionOffset
                                                                    + art.strikePositionOffset), 0.0, 1.0)
                      + 10.0 * character.positionOffset, 0.76, 1.0)
         : position;
@@ -834,7 +834,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     for (int m = 0; m < kNumPitchedModes; ++m) {
         ModeState& mode = mModes[m];
         if (m >= mNumModes) { mode = ModeState{}; mRadiationGain[m] = 0.0; continue; }
-        const double ratio = (mTine ? mount.ratio[std::min(m, 7)] : key.ratio[m]) * variation.partial[m];
+        const double ratio = (mTine ? mount.ratio[Min(m, 7)] : key.ratio[m]) * variation.partial[m];
         const double fm = f0 * ratio;
         if (fm >= ModeLimit(fs)) {
             for (int k = m; k < kNumPitchedModes; ++k) { mModes[k] = ModeState{}; mRadiationGain[k] = 0.0; }
@@ -876,31 +876,31 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
                 for (int k = 0; k < kRadiationNodes; ++k) nodeShapes[k] = shape(kModalRadiationNodes[k].x);
         } else {
             alpha = kPiD * fm * LossFactor(material, fm);
-            modalMass = std::max(key.massFraction[m] * key.massKg, 1.0e-4);
+            modalMass = Max(key.massFraction[m] * key.massKg, 1.0e-4);
             feltSquare = FootprintMeanSquare([&key, m](double x) { return BarShape(key, m, x); },
                                              supportPoint, 0.05);
             if (model == EMarimbaModel::ImperialRosewood) {
-                const double bassCord = 1.0 + 0.55 * std::clamp((48.0 - midi) / 12.0, 0.0, 1.0);
+                const double bassCord = 1.0 + 0.55 * Clamp((48.0 - midi) / 12.0, 0.0, 1.0);
                 alpha += kCordDamping * bassCord * feltSquare / (2.0 * modalMass);
             }
             shapeAtContact = FootprintAverage([&key, m](double x) { return BarShape(key, m, x); },
                                               spatialPosition, footprint);
             // Under a muffling hand.
             mHandShape[m] = FootprintMeanSquare([&key, m](double x) { return BarShape(key, m, x); },
-                                                kHandCentre, kHandSpanM / std::max(key.lengthM, 0.05));
+                                                kHandCentre, kHandSpanM / Max(key.lengthM, 0.05));
             if (project)
                 for (int k = 0; k < kRadiationNodes; ++k) nodeShapes[k] = BarShape(key, m, kModalRadiationNodes[k].x);
         }
-        const double t60 = std::min(6.907755 * decayScale / std::max(alpha, 1.0e-6), kMaxT60Seconds);
+        const double t60 = Min(6.907755 * decayScale / Max(alpha, 1.0e-6), kMaxT60Seconds);
         const double omega = kTwoPiD * fm / fs;
         if (!(isRestrike && m < previousModes)) mode.y1 = mode.y2 = 0.0;
         mode.omega = omega;
         mode.idle = false;
         mNeutralModeLoss[m] = 6.907755 / (t60 * fs);
-        mNeutralModeRadius[m] = std::exp(-mNeutralModeLoss[m]);
+        mNeutralModeRadius[m] = Exp(-mNeutralModeLoss[m]);
         ReconfigureMode(mode, TensionRadius(m, mMembraneTension), omega);
         mode.contact = shapeAtContact;
-        mode.toDisplacement = 1.0 / (kStateScale * std::sqrt(modalMass));
+        mode.toDisplacement = 1.0 / (kStateScale * FastSqrt(modalMass));
 
         const double omegaSeconds = kTwoPiD * fm;
         if (project) {
@@ -947,7 +947,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
             // displacement state and scaled like velocity; the felt passes
             // little above a few kHz.
             const double cord = 1.0 / (1.0 + (fm / 3000.0) * (fm / 3000.0));
-            const double felt = std::sqrt(feltSquare);
+            const double felt = FastSqrt(feltSquare);
             mSupportGain[m] = kSupportUnit * omegaSeconds * mode.toDisplacement * cord * felt;
         }
         // The fixed electrode reads the same carved Timoshenko mode, including
@@ -970,9 +970,9 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     mHasLateral = false;
     if (!mTine && mNumModes > 0) {
         // A shaft strikes the bar's edge.
-        const double lateral = shaft ? std::copysign(0.9, character.lateralOffset)
-            : std::clamp(character.lateralOffset
-                         + std::copysign(1.5 * (1.0 - std::min(1.0f, art.impulseScale)), character.lateralOffset), -0.9, 0.9);
+        const double lateral = shaft ? Copysign(0.9, character.lateralOffset)
+            : Clamp(character.lateralOffset
+                         + Copysign(1.5 * (1.0 - Min(1.0f, art.impulseScale)), character.lateralOffset), -0.9, 0.9);
         for (int n = 0; n < kNumTorsionModes; ++n) {
             const double ratio = key.torsion[n] * variation.torsion;
             const double frequency = f0 * ratio;
@@ -982,25 +982,25 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
             mode.idle = false;
             // Wood loses more in shear than in bending.
             const double alpha = 1.67 * kPiD * frequency * LossFactor(material, frequency);
-            const double t60 = std::min(6.907755 * decayScale / alpha, kMaxT60Seconds);
+            const double t60 = Min(6.907755 * decayScale / alpha, kMaxT60Seconds);
             mode.omega = kTwoPiD * frequency / fs;
-            ReconfigureMode(mode, std::exp(-6.907755 / (t60 * fs)), mode.omega);
+            ReconfigureMode(mode, Exp(-6.907755 / (t60 * fs)), mode.omega);
             // cos(n pi x) twist shapes: T1's node, T2's antinode at the centre.
-            const double shape = std::cos((n + 1) * kPiD * spatialPosition);
+            const double shape = Cos((n + 1) * kPiD * spatialPosition);
             // The head's patch straddles the bar's axis: only its off-centre
             // share (about a third) twists the bar. A shaft's line of contact
             // lies on the edge.
             const double lever = (shaft ? 1.0 : 0.3) * lateral * 0.5 * key.widthM;
             const double inertia = key.massKg * (key.widthM * key.widthM + key.thicknessM * key.thicknessM) / 24.0;
-            mTorsionDrive[n] = kStateScale * lever * shape * std::sin(mode.omega)
-                             / (std::sqrt(std::max(inertia, 1.0e-9)) * kTwoPiD * frequency);
+            mTorsionDrive[n] = kStateScale * lever * shape * Sin(mode.omega)
+                             / (FastSqrt(Max(inertia, 1.0e-9)) * kTwoPiD * frequency);
             // The two edges move in antiphase, a width apart: their fields
             // cancel until the width nears a wavelength.
             const double direct = BarDirectRadiationScale(frequency, geometry.width);
-            const double edges = std::min(1.0, 0.5 * kTwoPiD * frequency / 343.0 * key.widthM);
+            const double edges = Min(1.0, 0.5 * kTwoPiD * frequency / 343.0 * key.widthM);
             const double gain = params.radiationGain * kRadiationUnit * (kTwoPiD * frequency) * (kTwoPiD * frequency)
                               * direct * edges * 0.5 * key.widthM * acousticArea
-                              / (kStateScale * std::sqrt(std::max(inertia, 1.0e-9)));
+                              / (kStateScale * FastSqrt(Max(inertia, 1.0e-9)));
             mTorsionClose[n] = gain * kTransverseRadiationGain;
             mTorsionFar[n] = 0.6 * gain * kTransverseRadiationGain;
             ++mNumTorsionModes;
@@ -1011,18 +1011,18 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
             if (!isRestrike) mLateral.y1 = mLateral.y2 = 0.0;
             mLateral.idle = false;
             const double alpha = 1.3 * kPiD * lateralHz * LossFactor(material, lateralHz);
-            const double t60 = std::min(6.907755 * decayScale / alpha, kMaxT60Seconds);
+            const double t60 = Min(6.907755 * decayScale / alpha, kMaxT60Seconds);
             mLateral.omega = kTwoPiD * lateralHz / fs;
-            ReconfigureMode(mLateral, std::exp(-6.907755 / (t60 * fs)), mLateral.omega);
+            ReconfigureMode(mLateral, Exp(-6.907755 / (t60 * fs)), mLateral.omega);
             // Glancing strokes push along the width: a friction share of the
             // force.
-            const double glance = 0.04 + 0.25 * (1.0 - std::min(1.0f, art.impulseScale));
+            const double glance = 0.04 + 0.25 * (1.0 - Min(1.0f, art.impulseScale));
             const double mass = 0.25 * key.massKg;
-            mLateralDrive = kStateScale * glance * std::copysign(1.0, character.lateralOffset)
-                          * std::sin(mLateral.omega) / (std::sqrt(mass) * kTwoPiD * lateralHz);
+            mLateralDrive = kStateScale * glance * Copysign(1.0, character.lateralOffset)
+                          * Sin(mLateral.omega) / (FastSqrt(mass) * kTwoPiD * lateralHz);
             // In-plane motion radiates little.
             mLateralRadiation = 0.15 * params.radiationGain * kRadiationUnit * (kTwoPiD * lateralHz) * (kTwoPiD * lateralHz)
-                              * acousticArea / (kStateScale * std::sqrt(mass)) * kTransverseRadiationGain;
+                              * acousticArea / (kStateScale * FastSqrt(mass)) * kTransverseRadiationGain;
         }
     }
     for (int n = mNumTorsionModes; n < kNumTorsionModes; ++n) mTorsion[n] = ModeState{};
@@ -1034,15 +1034,15 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     mArtifactSample = mArtifactEnd = 0;
     mReboundStart = -1;
     mTextureAlpha = SmootherAtRate(0.05, fs);
-    mLoudnessAlpha = 1.0 - std::exp(-1.0 / (0.03 * fs));
+    mLoudnessAlpha = 1.0 - Exp(-1.0 / (0.03 * fs));
     if (!isRestrike) mSupportLoad = 0.0;
     // Fibre slip noise grows with how fast the head is compressed.
-    mTextureDepth = std::min(1.0, 1.5 * touch);
+    mTextureDepth = Min(1.0, 1.5 * touch);
     mFingerOn = mFingerPending = false;
     mFingerPreload = mFingerCompression = 0.0;
     mHandModes = false;
     mHandPulseSample = mHandPulseSamples = 0;
-    mPreloadBleed = std::exp(-1.0 / (kPreloadBleedSeconds * fs));
+    mPreloadBleed = Exp(-1.0 / (kPreloadBleedSeconds * fs));
     if (!isRestrike) mPreloadOffset = 0.0;
     if (pluck) {
         mContact.Reset();
@@ -1054,20 +1054,20 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
         double compliance = 0.0;
         for (int m = 0; m < mNumModes; ++m) {
             const auto& mode = mModes[m];
-            compliance += mode.force * mDt / std::max(1.0 - mode.c + mode.s, 1.0e-18)
+            compliance += mode.force * mDt / Max(1.0 - mode.c + mode.s, 1.0e-18)
                         * mode.contact * mode.toDisplacement;
         }
         const double retained = FastAbs(mThumbResidual * ContactDisplacement());
         if (retained > kMaxThumbTravel) mThumbResidual *= kMaxThumbTravel / retained;
         // Retain the velocity law in the extended bass, then include the
         // strike variation and any residual motion in the absolute bound.
-        const double travel = std::min(kMaxThumbTravel * std::min(1.0, touch * primaryShare),
-                                       std::max(0.0, kMaxThumbTravel - retained));
+        const double travel = Min(kMaxThumbTravel * Min(1.0, touch * primaryShare),
+                                       Max(0.0, kMaxThumbTravel - retained));
         const double deflection = compliance * mReleaseForce;
         if (deflection > travel) mReleaseForce *= travel / deflection;
         for (int m = 0; m < mNumModes; ++m) {
             const auto& mode = mModes[m];
-            mThumbHold[m] = mode.force * mReleaseForce * mDt / std::max(1.0 - mode.c + mode.s, 1.0e-18);
+            mThumbHold[m] = mode.force * mReleaseForce * mDt / Max(1.0 - mode.c + mode.s, 1.0e-18);
         }
         mThumbPending = true;
         // A firmer stroke (stiffer contact) snaps free a little faster.
@@ -1077,24 +1077,24 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
         // keeps the calibrated timing. Bound the extra drag smoothly at
         // 0.15 ms before hardness scaling, so an already slow flesh release
         // does not cancel the low note's ring and leave disproportionate noise.
-        const double extraSlip = 0.00015 * (1.0 - std::exp(-0.75 * (1.0 - mVelocity)
+        const double extraSlip = 0.00015 * (1.0 - Exp(-0.75 * (1.0 - mVelocity)
                                                    * thumb.releaseSeconds / 0.00015));
-        const double slip = (thumb.releaseSeconds + extraSlip) * std::exp2(1.0 - 2.0 * hardness)
+        const double slip = (thumb.releaseSeconds + extraSlip) * Exp2(1.0 - 2.0 * hardness)
                           / character.stiffnessScale;
-        mReleaseSamples = std::max(2, static_cast<int>(std::ceil(slip * fs)));
+        mReleaseSamples = Max(2, static_cast<int>(Ceil(slip * fs)));
         mReleaseSample = 0;
         mReleaseShape = thumb.releaseShape;
         mClickGain = thumb.click * 0.8;
         // A dead pluck: the thumb comes back to rest on the tine.
         mFingerPending = mDeadStroke;
-        mFingerDelay = static_cast<int>(std::lround(kThumbReturnSeconds * fs));
+        mFingerDelay = static_cast<int>(Lround(kThumbReturnSeconds * fs));
     } else {
         mReleaseSamples = mReleaseSample = 0;
         mReleaseForce = 0.0;
         mMallet = shaft ? GetShaftSpec(mTine) : GetMalletSpec(mt);
         mMalletSetup = MalletContact::Setup{};
         mMalletSetup.mass = mMallet.massKg;
-        mMalletSetup.stiffness = mMallet.stiffness * std::pow(10.0, 1.1 * (hardness - 0.5)) * character.stiffnessScale;
+        mMalletSetup.stiffness = mMallet.stiffness * Pow(10.0, 1.1 * (hardness - 0.5)) * character.stiffnessScale;
         mMalletSetup.exponent = mMallet.exponent;
         mMalletSetup.coreDepth = mMallet.coreDepthM * (1.6 - 1.2 * hardness);
         mMalletSetup.coreStiffness = mMallet.coreStiffness;
@@ -1109,7 +1109,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
         if (mDeadStroke) {
             if (mTine) mFingerPending = true;              // the fingertip stays on the tine
             else {
-                const double deadScale = std::clamp(std::pow(f0 / 261.625565, 0.45), 0.45, 2.0);
+                const double deadScale = Clamp(Pow(f0 / 261.625565, 0.45), 0.45, 2.0);
                 mContact.Hold(kDeadHoldForce * deadScale, kDeadGrip * deadScale); // the head stays pressed into the bar
             }
         }
@@ -1118,7 +1118,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
         if (art.reboundGain > 0.0f && !mDeadStroke) {
             mReboundStart = static_cast<int>(art.reboundDelaySec * fs);
             mReboundVelocity = strokeSpeed * touch * (0.2 + art.reboundGain);
-            mArtifactEnd = std::max(mArtifactEnd, mReboundStart + 1);
+            mArtifactEnd = Max(mArtifactEnd, mReboundStart + 1);
         }
     }
     // The shaft's own bending modes (rattan to birch with Hardness, lowered by
@@ -1131,7 +1131,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
         const double frequency = kRattan[k] + hardness * (kBirch[k] - kRattan[k]);
         if (!isRestrike) mode.y1 = mode.y2 = 0.0;
         mode.omega = kTwoPiD * frequency / fs;
-        ReconfigureMode(mode, std::exp(-6.907755 / (0.06 * fs)), mode.omega);
+        ReconfigureMode(mode, Exp(-6.907755 / (0.06 * fs)), mode.omega);
     }
     mShaftDrive = kShaftDrive;
     mShaftRadiation = kShaftRadiation;
@@ -1140,7 +1140,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     // Impact force reaches a bar's transducer directly; a tine's arrives
     // through the bridge reaction already read above.
     mPickupContactGain = mTine ? 0.0 : kPickupForceUnit * params.pickupGain;
-    BandPass(std::clamp(params.clackFrequency + f0 * 0.35, 2500.0, 9000.0), params.clackBandwidth, fs,
+    BandPass(Clamp(params.clackFrequency + f0 * 0.35, 2500.0, 9000.0), params.clackBandwidth, fs,
              mClackBpC, mClackBpS, mClackBpB);
     if (!isRestrike) mClackBpY1 = mClackBpY2 = 0.0;
 
@@ -1150,7 +1150,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     const ResonatorProfile resonator = GetResonatorProfile(model);
     mNumCavityModes = 0;
     mResCoupling = couplingShape;
-    mResReadoutStep = 1.0 - std::exp(-1.0 / (0.005 * fs));
+    mResReadoutStep = 1.0 - Exp(-1.0 / (0.005 * fs));
     if (!isRestrike) mResReadoutGain = 1.0;
     // The mouth's monopole reaches the far microphone about as strongly as
     // the close one; the bar's dipole falls off faster (0.6 above).
@@ -1158,10 +1158,10 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     if (!mTine && mNumModes > 0) {
         const double cents = ResonatorTuningCents(resonator, noteNumber) + variation.resonatorCents
                            + resonatorTuneCents;
-        const double fRes = f0 * std::exp2(cents / 1200.0);
+        const double fRes = f0 * Exp2(cents / 1200.0);
         // The mouth sits under the bar's centre: only modes with net motion
         // over it (the symmetric ones) exchange volume with the air.
-        const double mouth = std::clamp(1.2 * key.widthM / std::max(key.lengthM, 1.0e-3), 0.08, 0.4);
+        const double mouth = Clamp(1.2 * key.widthM / Max(key.lengthM, 1.0e-3), 0.08, 0.4);
         double overlap[kNumPitchedModes]{};
         for (int m = 0; m < mNumModes; ++m) {
             overlap[m] = m % 2 ? 0.0 : FastAbs(FootprintAverage([&key, m](double x) { return BarShape(key, m, x); },
@@ -1186,17 +1186,17 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
             // loss and the bar-air exchange with the bar's own loss (below),
             // so a key whose tube carries its ring lengthens too, and the
             // bloom keeps its shape.
-            const double q = std::max(1.5, InSituResonatorQ(resonator, frequency) * (i > 0 ? resonator.upperQ[i - 1] : 1.0)
+            const double q = Max(1.5, InSituResonatorQ(resonator, frequency) * (i > 0 ? resonator.upperQ[i - 1] : 1.0)
                                            * decayScale);
             const double airLoss = kPiD * frequency / q;
             mode.omega = kTwoPiD * frequency / fs;
-            ReconfigureMode(mode, std::exp(-airLoss / fs), mode.omega);
+            ReconfigureMode(mode, Exp(-airLoss / fs), mode.omega);
             if (!isRestrike) mode.y1 = mode.y2 = 0.0;
             // Nearest symmetric bar mode in log frequency.
             int bar = 0;
             double best = 1.0e30;
             for (int m = 0; m < mNumModes; m += 2) {
-                const double distance = FastAbs(std::log(frequency / (f0 * key.ratio[m])));
+                const double distance = FastAbs(Log(frequency / (f0 * key.ratio[m])));
                 if (distance < best) { best = distance; bar = m; }
             }
             mCavityBarIndex[i][0] = mCavityBarIndex[i][1] = bar;
@@ -1207,7 +1207,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
                            / decayScale;
             mCavityReadout[i] = params.airGain * kAirUnit * resonator.readout[i]
                               * (kTwoPiD * frequency) * (kTwoPiD * frequency) / kStateScale
-                              / std::sqrt(std::max(key.massFraction[0] * key.massKg, 1.0e-4));
+                              / FastSqrt(Max(key.massFraction[0] * key.massKg, 1.0e-4));
 
         }
     } else {
@@ -1231,8 +1231,8 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     // its smaller hole takes a smaller membrane. Its gap follows 1/f^2.1
     // there, so the charleo keeps buzzing up to C6 as the bass does.
     const double trebleGap = model == EMarimbaModel::MayanPadauk
-        ? std::pow(std::min(1.0, 261.625565 / f0), kCharleoTrebleGapExponent) : 1.0;
-    mMembraneGapScale = std::clamp(std::pow(261.625565 / f0, model == EMarimbaModel::BalafonAncestral ? 1.8 : 1.1)
+        ? Pow(Min(1.0, 261.625565 / f0), kCharleoTrebleGapExponent) : 1.0;
+    mMembraneGapScale = Clamp(Pow(261.625565 / f0, model == EMarimbaModel::BalafonAncestral ? 1.8 : 1.1)
                                    * trebleGap, model == EMarimbaModel::MayanPadauk ? 0.02 : 0.08, 1.6);
     ConfigureMembranes(buzzAmount, true);
     mSlapPrng = FastPRNG(mLocalPrng.Next() | 1u);
@@ -1241,7 +1241,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     // Stop extending that referral once the geometry reaches its longest
     // tine: inverse-square-root gain must not amplify a returning thumb into
     // an unbounded buzzer collision as an extrapolated MIDI pitch tends to 0.
-    mBuzzer.Configure(fs, std::sqrt(std::max(MinimumTineGeometryFrequency(), f0)
+    mBuzzer.Configure(fs, FastSqrt(Max(MinimumTineGeometryFrequency(), f0)
                                     / kTineReferenceFrequency));
     SetBuzz(buzzAmount, mMembraneTension);
     if (!isRestrike) {
@@ -1254,29 +1254,34 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     {
         // Fourth-order Butterworth high-pass (bilinear, two sections) and a
         // notch (Q 1.5) on the fundamental for the buzz.
-        const double corner = std::min(std::max(1.5 * f0, 350.0), 0.2 * fs);
-        const double k = std::tan(kPiD * corner / fs);
+        const double corner = Min(Max(1.5 * f0, 350.0), 0.2 * fs);
+        const double k = Tan(kPiD * corner / fs);
         constexpr double kSectionQ[2] = {0.5411961001461970, 1.3065629648763764};
         for (int s = 0; s < 2; ++s) {
-            auto& section = mBuzzFilter[s];
             const double norm = 1.0 / (1.0 + k / kSectionQ[s] + k * k);
-            section.b0 = norm;
-            section.b1 = -2.0 * norm;
-            section.b2 = norm;
-            section.a1 = 2.0 * (k * k - 1.0) * norm;
-            section.a2 = (1.0 - k / kSectionQ[s] + k * k) * norm;
+            protocodus::dsp::filters::Biquad coeffs;
+            coeffs.b0 = norm;
+            coeffs.b1 = -2.0 * norm;
+            coeffs.b2 = norm;
+            coeffs.a1 = 2.0 * (k * k - 1.0) * norm;
+            coeffs.a2 = (1.0 - k / kSectionQ[s] + k * k) * norm;
+            mBuzzFilter[s].SetCoefficients(coeffs);
         }
-        auto& notch = mBuzzFilter[2];
-        const double w = kTwoPiD * std::min(f0, 0.2 * fs) / fs;
-        const double alpha = std::sin(w) / (2.0 * 1.5);
+        const double w = kTwoPiD * Min(f0, 0.2 * fs) / fs;
+        double sinW = 0.0, cosW = 1.0;
+        SinCos(w, sinW, cosW);
+        const double alpha = sinW / (2.0 * 1.5);
         const double norm = 1.0 / (1.0 + alpha);
+        const double b1 = -2.0 * cosW * norm;
+        protocodus::dsp::filters::Biquad notch;
         notch.b0 = norm;
-        notch.b1 = -2.0 * std::cos(w) * norm;
+        notch.b1 = b1;
         notch.b2 = norm;
-        notch.a1 = notch.b1;
+        notch.a1 = b1;
         notch.a2 = (1.0 - alpha) * norm;
+        mBuzzFilter[2].SetCoefficients(notch);
         if (!isRestrike)
-            for (auto& section : mBuzzFilter) section.x1 = section.x2 = section.y1 = section.y2 = 0.0;
+            for (auto& section : mBuzzFilter) section.Clear();
     }
 
     // ----------------------------------------------------------------------
@@ -1284,10 +1289,10 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     // ----------------------------------------------------------------------
     mBrushImpulse = touch * art.brushGain;
     mBrushStart = static_cast<int>(art.brushDelaySec * fs);
-    const double secondaryDuration = std::max(3.0, 0.0012 * art.brushDurationScale * fs);
+    const double secondaryDuration = Max(3.0, 0.0012 * art.brushDurationScale * fs);
     mSecondaryStep = 1.0 / secondaryDuration;
-    if (mBrushImpulse > 0.0) mArtifactEnd = std::max(mArtifactEnd, mBrushStart + static_cast<int>(std::ceil(secondaryDuration)));
-    const double brushF0 = f0 * std::exp2(art.brushSemitones / 12.0);
+    if (mBrushImpulse > 0.0) mArtifactEnd = Max(mArtifactEnd, mBrushStart + static_cast<int>(Ceil(secondaryDuration)));
+    const double brushF0 = f0 * Exp2(art.brushSemitones / 12.0);
     for (auto& mode : mBrushModes) mode.omega = mode.w;
     for (int m = 0; m < 2 && mBrushImpulse > 0.0; ++m) {
         auto& mode = mBrushModes[m];
@@ -1297,9 +1302,9 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
         mode.omega = kTwoPiD * frequency / fs;
         const double brushT60 = mTine ? 2.2 / (TineFundamentalLossFactor(frequency) * frequency)
                                       : 2.2 / (LossFactor(material, frequency) * frequency);
-        double brushLifetime = std::max(0.025, brushT60 * art.brushDecayScale * (m == 0 ? 0.5 : 0.1));
+        double brushLifetime = Max(0.025, brushT60 * art.brushDecayScale * (m == 0 ? 0.5 : 0.1));
         if (mTine) brushLifetime *= kKalimbaHeldBodyLifetime;
-        ReconfigureMode(mode, std::exp(-6.907755 / (brushLifetime * fs)), mode.omega);
+        ReconfigureMode(mode, Exp(-6.907755 / (brushLifetime * fs)), mode.omega);
     }
     mBrushPickupWeight = PiezoPickup::ModalStrainWeight(model, 0);
     mBrushActive = mBrushImpulse > 0.0 || ModeEnergy(mBrushModes[0]) + ModeEnergy(mBrushModes[1]) > kFlushEnergy;
@@ -1314,8 +1319,8 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     mCollisionCalibrated = false;
     mCollisionSawContact = false;
     mCollisionClock = 0;
-    mCollisionCalibrationSample = static_cast<int>(std::lround(0.004 * fs));
-    mCollisionDecay = std::exp(-1.0 / ((mTine ? 0.09 : 0.055) * art.collisionDecayScale * fs));
+    mCollisionCalibrationSample = static_cast<int>(Lround(0.004 * fs));
+    mCollisionDecay = Exp(-1.0 / ((mTine ? 0.09 : 0.055) * art.collisionDecayScale * fs));
     mCollisionPrevious = mModes[0].y1;
     mCollisionSide = 0;
     mCollisionImpulse = 0.0;
@@ -1328,26 +1333,26 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     mCollisionPickup = mTine ? 0.0 : kCollisionLevel * FastAbs(mStrainGain[0]);
     mCollisionFrame = mTine ? 0.0 : kCollisionLevel * kFrameDriveUnit * kSupportUnit * kTwoPiD * f0
                                     * mModes[0].toDisplacement;
-    const double collisionDuration = std::max(1.0, std::min((mTine ? 0.00012 : 0.00025) * art.collisionPulseScale, 0.18 / f0) * fs);
+    const double collisionDuration = Max(1.0, Min((mTine ? 0.00012 : 0.00025) * art.collisionPulseScale, 0.18 / f0) * fs);
     mCollisionAmplitudeRatio = 0.35 * art.collisionAmount;
     mCollisionPulseStep = 1.0 / collisionDuration;
-    mCollisionSamplesTotal = static_cast<int>(std::ceil(collisionDuration));
+    mCollisionSamplesTotal = static_cast<int>(Ceil(collisionDuration));
     mCollisionSample = mCollisionSamplesTotal;
     // A clean restrike preserves an existing knock's tuning and decay. Only a
     // newly scheduled mounting event gets a fresh continuously varied shape.
     for (auto& mode : mCollisionModes) mode.omega = mode.w;
     for (int m = 0; m < 2 && mCollisionEnvelope > 0.0; ++m) {
         auto& mode = mCollisionModes[m];
-        const double frequency = std::min(fs * 0.4, params.frameBodyFreq * response.collisionRatio * art.collisionPitchScale * (m == 0 ? 1.0 : 2.71));
+        const double frequency = Min(fs * 0.4, params.frameBodyFreq * response.collisionRatio * art.collisionPitchScale * (m == 0 ? 1.0 : 2.71));
         mode.omega = kTwoPiD * frequency / fs;
-        ReconfigureMode(mode, std::exp(-6.907755 / (response.collisionDecaySec * art.collisionDecayScale * (m == 0 ? 1.0 : 0.43) * fs)), mode.omega);
+        ReconfigureMode(mode, Exp(-6.907755 / (response.collisionDecaySec * art.collisionDecayScale * (m == 0 ? 1.0 : 0.43) * fs)), mode.omega);
     }
     // Frequencies stay fixed between Trigger/Retune calls. Keep these exact
-    // libm sine values outside the oversampled oscillator loops.
-    for (int i = 0; i < 3; ++i) mShaftSin[i] = std::sin(mShaftModes[i].w);
+    // sine values outside the oversampled oscillator loops.
+    for (int i = 0; i < 3; ++i) mShaftSin[i] = Sin(mShaftModes[i].w);
     for (int i = 0; i < 2; ++i) {
-        mBrushSin[i] = std::sin(mBrushModes[i].w);
-        mCollisionSin[i] = std::sin(mCollisionModes[i].w);
+        mBrushSin[i] = Sin(mBrushModes[i].w);
+        mCollisionSin[i] = Sin(mCollisionModes[i].w);
     }
 }
 
@@ -1355,7 +1360,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
 // tension, its buzz threshold as tension^1.5 (Bellet et al. 2014); Tension
 // spans half an octave of formant either side of the voicing.
 inline double TensionFormantRatio(double tension) {
-    return std::exp2(std::clamp(tension, 0.0, 1.0) - 0.5);
+    return Exp2(Clamp(tension, 0.0, 1.0) - 0.5);
 }
 
 void MarembaVoice::ConfigureMembranes(float buzzAmount, bool reshuffle) {
@@ -1365,7 +1370,7 @@ void MarembaVoice::ConfigureMembranes(float buzzAmount, bool reshuffle) {
     for (int i = 0; i < mNumMembranes; ++i) {
         // Time runs at the slack resonance; the taut spring lifts it to the formant.
         mMembranes[i].Configure(mSampleRate, voicing.formantHz[i] * tension * MembraneFormantScale(mModel, mF0)
-            / std::sqrt(1.0 + voicing.stiffness), voicing.quality);
+            / FastSqrt(1.0 + voicing.stiffness), voicing.quality);
         mMembranes[i].SetSlackRadiation(voicing.slackShare);
         // Positive geometric stretching and strain loss once the membrane
         // pulls taut. Material spreads are voiced reduced-model parameters,
@@ -1391,8 +1396,8 @@ void MarembaVoice::SetBuzz(float amount, float tension) {
     // response to the former 0..0.7 range (1.3.0f2). Trigger, restrike and
     // live changes all enter here; apply this once, before both membrane and
     // buzzer voicing. mBuzzAmount holds the physical amount.
-    amount = kBuzzRange * std::clamp(amount, 0.0f, 1.0f);
-    tension = std::clamp(tension, 0.0f, 1.0f);
+    amount = kBuzzRange * Clamp(amount, 0.0f, 1.0f);
+    tension = Clamp(tension, 0.0f, 1.0f);
     mBuzzAmount = amount;
     const MembraneVoicing voicing = GetMembraneVoicing(mModel, mNoteNumber);
     if (tension != mMembraneTension) {
@@ -1402,10 +1407,10 @@ void MarembaVoice::SetBuzz(float amount, float tension) {
         const double formant = TensionFormantRatio(tension);
         for (int i = 0; i < mNumMembranes; ++i)
             mMembranes[i].Configure(mSampleRate, voicing.formantHz[i] * formant * MembraneFormantScale(mModel, mF0)
-                / std::sqrt(1.0 + voicing.stiffness), voicing.quality);
+                / FastSqrt(1.0 + voicing.stiffness), voicing.quality);
     }
     // A tighter membrane needs more pressure to reach its limits.
-    const double tautness = std::pow(TensionFormantRatio(tension), 3.0);
+    const double tautness = Pow(TensionFormantRatio(tension), 3.0);
     // A kalimba has no resonator membrane; its Buzz is the board buzzers.
     mBuzzer.SetLooseness(mTine ? amount : 0.0f, tension);
     mHasMirliton = !mTine && amount > 0.001f && mNumMembranes > 0;
@@ -1417,14 +1422,14 @@ void MarembaVoice::SetBuzz(float amount, float tension) {
     // at their bottoms than the treble ones; their charleos sit a little
     // tighter so the buzz stays even across the keyboard.
     const double register_ = mModel == EMarimbaModel::MayanPadauk
-        ? std::clamp(261.625565 / mF0, 0.25, 1.25) : 1.0;
+        ? Clamp(261.625565 / mF0, 0.25, 1.25) : 1.0;
     // Buzz loosens the membranes toward their free travel; a charleo (one
     // large gut membrane) less steeply than the small silk mirlitons. Both
     // keep growing up to the top of the range.
-    const double looseness = mModel == EMarimbaModel::MayanPadauk ? std::pow(slack, 0.6) : std::pow(slack, 1.25);
+    const double looseness = mModel == EMarimbaModel::MayanPadauk ? Pow(slack, 0.6) : Pow(slack, 1.25);
     for (int i = 0; i < mNumMembranes; ++i) {
         const double gap = voicing.gap[i] * mMembraneGapScale * register_ * looseness * tautness
-                         * std::clamp(mMembraneThreshold[i], 0.6, 1.5);
+                         * Clamp(mMembraneThreshold[i], 0.6, 1.5);
         mMembranes[i].SetLimits(gap * (1.0 - voicing.asymmetry[i]), gap * (1.0 + voicing.asymmetry[i]),
                                 voicing.stiffness, voicing.slapLoss);
         mMembraneDrive[i] = amount * voicing.drive[i] * voicing.pressureScale;
@@ -1514,7 +1519,7 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
         if (mReleaseSample < mReleaseSamples) {
             // Thumb force held, then released as the thumb slips off the tip.
             const double t = static_cast<double>(mReleaseSample) / mReleaseSamples;
-            force = mReleaseForce * (1.0 - std::pow(t, mReleaseShape));
+            force = mReleaseForce * (1.0 - Pow(t, mReleaseShape));
             ++mReleaseSample;
         }
     } else {
@@ -1547,7 +1552,7 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
         mFingerTarget = (mStriker < kStrikerShaft ? kThumbRestTouch : kFingerTouch) / kFingerStiffness;
         mFingerStiffness = kFingerStiffness;
         mFingerDamping = kFingerDamping;
-        mFingerRamp = 1.0 - std::exp(-1.0 / (kFingerLandingSeconds * mSampleRate));
+        mFingerRamp = 1.0 - Exp(-1.0 / (kFingerLandingSeconds * mSampleRate));
     }
     if (mFingerOn) { predictContact(); force += FingerForce(predicted, force); }
     mContactForce = force;
@@ -1572,7 +1577,7 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
         if (mBrushImpulse > 0.0 && mArtifactSample >= mBrushStart) {
             const double t = (mArtifactSample - mBrushStart) * mSecondaryStep;
             brushForce = (mDamping ? 0.0 : 1.0) * mBrushImpulse
-                * std::max(0.0, ContactCumulative(t + mSecondaryStep, 0.0) - ContactCumulative(t, 0.0));
+                * Max(0.0, ContactCumulative(t + mSecondaryStep, 0.0) - ContactCumulative(t, 0.0));
         }
         ++mArtifactSample;
     }
@@ -1731,22 +1736,16 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
         if (slapTotal > 0.0) {
             const double air = ModeEnergy(mTube) + ModeEnergy(mUpperCavity[0]) + ModeEnergy(mUpperCavity[1]);
             if (air > 1.0e-30) {
-                const double scale = FastSqrt(std::max(0.0, 1.0 - mMembraneDrain * slapTotal / air));
+                const double scale = FastSqrt(Max(0.0, 1.0 - mMembraneDrain * slapTotal / air));
                 for (auto* mode : {&mTube, &mUpperCavity[0], &mUpperCavity[1]}) {
                     mode->y1 *= scale;
                     mode->y2 *= scale;
                 }
             }
         }
-        for (auto& section : mBuzzFilter) {
-            const double y = section.b0 * buzz + section.b1 * section.x1 + section.b2 * section.x2
-                           - section.a1 * section.y1 - section.a2 * section.y2;
-            section.x2 = section.x1; section.x1 = buzz;
-            section.y2 = section.y1; section.y1 = y;
-            buzz = y;
-        }
+        for (auto& section : mBuzzFilter) buzz = section.Process(buzz);
         // Each slap also rattles the membrane edge: a short broadband burst.
-        mSlapNoise = std::max(mSlapNoise * mSlapNoisePole, FastSqrt(std::max(slapTotal, 0.0)));
+        mSlapNoise = Max(mSlapNoise * mSlapNoisePole, FastSqrt(Max(slapTotal, 0.0)));
     } else {
         mSlapNoise *= mSlapNoisePole;
     }
@@ -1782,8 +1781,8 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
             // clearance can knock.
             const bool settled = ++mCollisionClock >= mCollisionCalibrationSample;
             if (!exciting && settled) {
-                const double swing = FastSqrt(std::max(0.0, ModeEnergy(mode0)));
-                mCollisionGap = std::max(1.0e-12, swing * mCollisionGapFactor);
+                const double swing = FastSqrt(Max(0.0, ModeEnergy(mode0)));
+                mCollisionGap = Max(1.0e-12, swing * mCollisionGapFactor);
                 mCollisionImpulseLimit = swing * 0.4;
                 mCollisionCalibrated = true;
                 // A swing already past the clearance is not a new approach.
@@ -1796,12 +1795,12 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
         if (magnitude < 0.7 * mCollisionGap) mCollisionSide = 0;
         if (mCollisionEnvelope > 1.0e-8 && magnitude > mCollisionGap && side != mCollisionSide
             && mCollisionSample >= mCollisionSamplesTotal) {
-            const double approach = std::max(0.0, magnitude - FastAbs(mCollisionPrevious)) * mode0.invSin;
+            const double approach = Max(0.0, magnitude - FastAbs(mCollisionPrevious)) * mode0.invSin;
             const double ringBound = FastSqrt(2.0 * (ModeEnergy(mCollisionModes[0]) + ModeEnergy(mCollisionModes[1])));
-            const double barBound = FastSqrt(std::max(0.0, ModeEnergy(mode0))) * mCollisionAmplitudeRatio;
-            const double available = std::max(0.0, barBound - ringBound) / 1.45;
-            mCollisionImpulse = side * std::min(available,
-                std::min(approach, mCollisionImpulseLimit) * mCollisionEnvelope * 4.0);
+            const double barBound = FastSqrt(Max(0.0, ModeEnergy(mode0))) * mCollisionAmplitudeRatio;
+            const double available = Max(0.0, barBound - ringBound) / 1.45;
+            mCollisionImpulse = side * Min(available,
+                Min(approach, mCollisionImpulseLimit) * mCollisionEnvelope * 4.0);
             mCollisionSample = 0;
             mCollisionSide = side;
         }

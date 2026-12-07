@@ -10,9 +10,7 @@
 #include "DecayControl.h"
 #include "MarembaEngine.h"
 
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 
 namespace maremba {
@@ -190,14 +188,14 @@ inline constexpr double kPitchBendRangeCents = 200.0; // full wheel = +/-2 semit
 
 namespace detail {
 inline double FiniteOr(double value, double fallback) {
-    return std::isfinite(value) ? value : fallback;
+    return FastIsFinite(value) ? value : fallback;
 }
 
 // Round and clamp a stepped value in floating point before converting, so
 // no value can reach an undefined float-to-int conversion.
 inline int StepIndex(double value, int steps) {
     const double last = static_cast<double>(steps - 1);
-    return static_cast<int>(std::floor(std::clamp(FiniteOr(value, 0.0), 0.0, last) + 0.5));
+    return static_cast<int>(Floor(Clamp(FiniteOr(value, 0.0), 0.0, last) + 0.5));
 }
 } // namespace detail
 
@@ -208,7 +206,7 @@ inline double ControlNumber(const ControlValues& values, EControl control) {
 
 // A normalised 0..1 control, clamped in double precision.
 inline float ControlUnit(const ControlValues& values, EControl control) {
-    return static_cast<float>(std::clamp(ControlNumber(values, control), 0.0, 1.0));
+    return static_cast<float>(Clamp(ControlNumber(values, control), 0.0, 1.0));
 }
 
 // The engine's physical parameters for a set of controls. extraTuneCents is a
@@ -220,7 +218,7 @@ inline EngineParameters EngineParametersFromControls(const ControlValues& values
     const auto unit = [&](EControl c) { return ControlUnit(values, c); };
     // Control + modulation, clamped to 0..1. A nonfinite modulation adds nothing.
     const auto modulated = [&](EControl c, double amount) {
-        return static_cast<float>(std::clamp(unit(c) + detail::FiniteOr(amount, 0.0), 0.0, 1.0));
+        return static_cast<float>(Clamp(unit(c) + detail::FiniteOr(amount, 0.0), 0.0, 1.0));
     };
     using detail::StepIndex;
 

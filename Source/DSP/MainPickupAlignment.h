@@ -5,7 +5,6 @@
 #include "Oversampler.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <vector>
 
 namespace maremba {
@@ -18,8 +17,8 @@ namespace maremba {
 class MainPickupAlignment {
 public:
     void Allocate(double maximumHostRate) {
-        mMaximumRate = std::max(8000.0, maximumHostRate);
-        mCapacity = static_cast<int>(std::ceil(.01 * mMaximumRate)) + 2 * kTaps;
+        mMaximumRate = Max(8000.0, maximumHostRate);
+        mCapacity = static_cast<int>(Ceil(.01 * mMaximumRate)) + 2 * kTaps;
         mFlight.assign(static_cast<std::size_t>(kCaptureSourceCount) * mCapacity, 0.0f);
         mRate = 0.0;
         SetSampleRate(maximumHostRate);
@@ -28,21 +27,21 @@ public:
     // Control-rate only; no allocation on rate/quality changes.
     void SetSampleRate(double hostRate) {
         if (mFlight.empty() || !FastIsFinite(hostRate)) return;
-        const double rate = std::clamp(hostRate, 8000.0, mMaximumRate);
+        const double rate = Clamp(hostRate, 8000.0, mMaximumRate);
         if (rate == mRate) return;
         mRate = rate;
         for (int id = 0; id < kCaptureSourceCount; ++id) {
             auto& source = mSources[static_cast<std::size_t>(id)];
             const double delay = rate * CaptureDistance(CaptureSourcePosition(id), CloseHeadCentre())
                               / kCaptureSpeedOfSound;
-            source.integerDelay = static_cast<int>(std::floor(delay));
+            source.integerDelay = static_cast<int>(Floor(delay));
             const double fraction = delay - source.integerDelay;
             double sum = 0.0;
             for (int tap = 0; tap < kTaps; ++tap) {
                 const double delta = tap - kCentre - fraction;
                 const double sinc = FastAbs(delta) < 1.0e-12 ? 1.0
-                                  : std::sin(kPiD * delta) / (kPiD * delta);
-                source.coefficient[tap] = static_cast<float>(sinc * (.5 + .5 * std::cos(kPiD * delta / (kTaps / 2.0))));
+                                  : Sin(kPiD * delta) / (kPiD * delta);
+                source.coefficient[tap] = static_cast<float>(sinc * (.5 + .5 * Cos(kPiD * delta / (kTaps / 2.0))));
                 sum += source.coefficient[tap];
             }
             for (float& coefficient : source.coefficient)

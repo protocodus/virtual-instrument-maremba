@@ -347,7 +347,7 @@ int main(int argc, char** argv) {
         for (const Audio* audio : {&low, &changed, &high})
             check(audio->mainPeak > 1e-6 && audio->mainPeak < .5,
                   std::string(liveNames[k]) + " automation fixture is inaudible or invokes headroom control");
-        const size_t latency = maremba::OutputHeadroom::LatencyFrames(rate);
+        const size_t latency = protocodus::OutputStage<7>::DelayFor(rate);
         double edge = 0, endpoint = 0, settled = 0, settledRange = 0;
         for (size_t i = 4800 + latency; i < changed.mainLeft.size(); ++i) {
             const double delta = changed.mainLeft[i] - low.mainLeft[i];

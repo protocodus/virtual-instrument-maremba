@@ -573,10 +573,10 @@ void TestAnalogLimiterCurveAndLink()
         limiter.SetTimes(50.0f, 500.0f); // the musical envelope may pass its attack
         limiter.SetAmount(1.0f);
         limiter.Reset();
-        maremba::OutputHeadroom headroom;
-        headroom.SetSampleRate(rates.base);
+        protocodus::OutputStage<7> headroom;
+        maremba::ConfigureMarembaOutputStage(headroom, rates.base, maremba::kDirectOutputCeiling);
         double maxPeak = 0.0, maxLinkError = 0.0, rawAttack = 0.0;
-        for (int i = 0; i < 4096 + maremba::OutputHeadroom::LatencyFrames(rates.base); ++i) {
+        for (int i = 0; i < 4096 + protocodus::OutputStage<7>::DelayFor(rates.base); ++i) {
             const float input = i >= 4096 ? 0.0f
                 : i % 97 == 0 ? 20.0f : static_cast<float>(3.0 * std::sin(i * .17));
             float l = 0.0f, r = 0.0f;
@@ -594,7 +594,7 @@ void TestAnalogLimiterCurveAndLink()
             maxLinkError = std::max(maxLinkError, static_cast<double>(std::abs(r + .37f * l)));
         }
         CHECK(rawAttack > 1.0, "musical attack still has an instantaneous clipping rail");
-        CHECK(maxPeak > .1 && maxPeak <= maremba::OutputHeadroom::kCeiling + 1e-6f,
+        CHECK(maxPeak > .1 && maxPeak <= maremba::kDirectOutputCeiling + 1e-6f,
               "post-decimation headroom failed to contain the musical attack");
         CHECK(maxLinkError < 1e-6, "output headroom changes the stereo ratio: " << maxLinkError);
     }
@@ -683,8 +683,8 @@ void TestAnalogLimiterState()
     limiter.Reset();
     // Output protection stays active through both directions of the musical
     // limiter's fade, including zero Amount. It runs at the native rate.
-    maremba::OutputHeadroom headroom;
-    headroom.SetSampleRate(48000);
+    protocodus::OutputStage<7> headroom;
+    maremba::ConfigureMarembaOutputStage(headroom, 48000, maremba::kDirectOutputCeiling);
     float enabledL = 0.0f, enabledR = 0.0f;
     double enabledPeak = 0;
     for (int i = 0; i < 1440; ++i) {
@@ -698,7 +698,7 @@ void TestAnalogLimiterState()
         enabledL = frame[0]; enabledR = frame[1];
         enabledPeak = std::max(enabledPeak, static_cast<double>(std::abs(enabledL)));
         CHECK(std::max(std::abs(enabledL), std::abs(enabledR))
-              <= maremba::OutputHeadroom::kCeiling + 1e-6f,
+              <= maremba::kDirectOutputCeiling + 1e-6f,
               "live limiter engagement leaked an over-ceiling transient");
         CHECK(std::abs(enabledR + .5f * enabledL) < 1e-6f,
               "engagement peak protection changed stereo polarity or balance");
@@ -771,7 +771,7 @@ void TestPreampLimiterContainment()
             CHECK(AllFinite(dry) && AllFinite(limited), "limiter engine path produces non-finite audio");
             for (const Render* output : {&dry, &limited})
                 CHECK(std::max(Peak(output->ch[kMainL]), Peak(output->ch[kMainR]))
-                          <= maremba::OutputHeadroom::kCeiling + 1e-6f,
+                          <= maremba::kDirectOutputCeiling + 1e-6f,
                       "final main bus exceeds sample ceiling at " << rate << "/" << quality);
             CHECK(DiffEnergy(dry.ch[kMainL], limited.ch[kMainL], 0, dry.size()) > 1e-5,
                   "limiter is not active on the main bus");
@@ -849,7 +849,7 @@ void TestLegacyPitchGlideIgnored()
                 p.tuneCents = 37.0f;
                 const Render strike = RenderNote(rate, p, note, 1.0f, .05);
                 const double target = NoteHz(note) * std::exp2(37.0 / 1200.0);
-                const size_t latency = maremba::OutputHeadroom::LatencyFrames(rate);
+                const size_t latency = protocodus::OutputStage<7>::DelayFor(rate);
                 const double f = EstimateFrequency(strike.ch[kPiezo], strike.ch[kPiezo],
                     latency + static_cast<size_t>(rate * .004), latency + static_cast<size_t>(rate * .024), rate, target);
                 const double error = std::fabs(Cents(f, target));
@@ -950,7 +950,7 @@ void TestBodyBloom()
           "Rosewood frame leaves its restrained voiced balance: " << sourceDb);
     // Ear filtering need not preserve this relative peak. It must deliver the
     // independently predicted frame source, at the same trim and output delay.
-    const int delay = maremba::OutputHeadroom::LatencyFrames(44100.0);
+    const int delay = protocodus::OutputStage<7>::DelayFor(44100.0);
     const float directGain = .65f * MarembaEngine::kCloseStemTrim; // the Close stem: no Volume
     double error = 0, delivered = 0;
     bool finite = true;
@@ -962,7 +962,7 @@ void TestBodyBloom()
             error += (actual - expected) * (actual - expected);
             delivered += actual * actual;
             finite = finite && std::isfinite(actual) && std::isfinite(expected)
-                && std::abs(on.ch[channel][i]) <= maremba::OutputHeadroom::kCeiling;
+                && std::abs(on.ch[channel][i]) <= maremba::kDirectOutputCeiling;
         }
     }
     const double residual = std::sqrt(error / std::max(delivered, 1e-30));
@@ -1362,7 +1362,7 @@ void TestRestrikeContinuity()
     EngineParameters p = CleanParams();
     p.sympathetic = 0.0f;
     p.malletType = 0; // soft yarn: long contact
-    const int latency = maremba::OutputHeadroom::LatencyFrames(44100);
+    const int latency = protocodus::OutputStage<7>::DelayFor(44100);
     auto run = [&](bool restrike) {
         MarembaEngine engine(44100.0);
         engine.SetParameters(p);
@@ -1649,7 +1649,7 @@ void TestPolyphonyReduction()
     CHECK(DiffEnergy(raised.ch[kCloseL], kept.ch[kCloseL], 0, raised.size()) == 0.0, "ghost notes after raising polyphony");
     // The excess voices fade (no cut): no sample step larger than during the chord itself
     double stepChord = 0.0, stepFade = 0.0;
-    const size_t at = 44100 / 2 + maremba::OutputHeadroom::LatencyFrames(44100);
+    const size_t at = 44100 / 2 + protocodus::OutputStage<7>::DelayFor(44100);
     for (size_t i = 1000; i < at; ++i) stepChord = std::max(stepChord, static_cast<double>(std::fabs(kept.ch[kCloseL][i] - kept.ch[kCloseL][i - 1])));
     for (size_t i = at; i < at + 441; ++i) stepFade = std::max(stepFade, static_cast<double>(std::fabs(kept.ch[kCloseL][i] - kept.ch[kCloseL][i - 1])));
     CHECK(stepFade <= stepChord, "polyphony reduction clicks: " << stepFade << " vs " << stepChord);
@@ -1939,13 +1939,13 @@ void TestPitchBendRetunesRingingNotes()
     Render r;
     RenderFrames(engine, r, 4410, &p);
     engine.SetPitchBendCents(200.0f);
-    const size_t at = r.size() + maremba::OutputHeadroom::LatencyFrames(44100);
+    const size_t at = r.size() + protocodus::OutputStage<7>::DelayFor(44100);
     RenderFrames(engine, r, 44100 / 2, &p);
     const double f = EstimateFrequency(r.ch[kCloseL], r.ch[kCloseR], at + 441, r.size(), 44100.0, NoteHz(71));
     CHECK(std::fabs(Cents(f, NoteHz(71))) < 1.0, "bend did not reach the ringing note: " << Cents(f, 440.0) << " c");
     engine.SetPitchBendCents(0.0f);
     p.tuneCents = -50.0f;
-    const size_t at2 = r.size() + maremba::OutputHeadroom::LatencyFrames(44100);
+    const size_t at2 = r.size() + protocodus::OutputStage<7>::DelayFor(44100);
     RenderFrames(engine, r, 44100 / 2, &p);
     const double f2 = EstimateFrequency(r.ch[kCloseL], r.ch[kCloseR], at2 + 441, r.size(), 44100.0, 440.0 * std::exp2(-50.0 / 1200.0));
     CHECK(std::fabs(Cents(f2, 440.0) + 50.0) < 1.0, "tune did not reach the ringing note: " << Cents(f2, 440.0) << " c");
@@ -2410,7 +2410,7 @@ void TestVolumeSmoothing()
     e.NoteOn(69, 1.0f);
     Render r;
     RenderFrames(e, r, 4410, &p);
-    const size_t at = r.size() + maremba::OutputHeadroom::LatencyFrames(44100);
+    const size_t at = r.size() + protocodus::OutputStage<7>::DelayFor(44100);
     p.volume = 0.1f;
     RenderFrames(e, r, 4410, &p);
     double stepBefore = 0.0, stepAt = 0.0;
@@ -2636,7 +2636,7 @@ void TestRoomCoefficientPreservesTail()
         return r;
     };
     const Render steady = run(false), toggled = run(true);
-    const size_t at = 44100 / 2 + 44100 / 2 * 2 + maremba::OutputHeadroom::LatencyFrames(44100), win = 882;
+    const size_t at = 44100 / 2 + 44100 / 2 * 2 + protocodus::OutputStage<7>::DelayFor(44100), win = 882;
     const double back = Rms(toggled.ch[kFarL], at, at + win), ref = Rms(steady.ch[kFarL], at, at + win);
     double step = 0.0;
     for (size_t i = at; i < at + win; ++i) step = std::max(step, static_cast<double>(std::fabs(toggled.ch[kMainL][i] - toggled.ch[kMainL][i - 1])));
@@ -2744,7 +2744,7 @@ void TestModelChangeRestrikeNoClick()
     // HF energy (second difference) of the close out over 3 ms after the restrike
     auto hf = [&](const std::vector<float>& x) {
         double e = 0.0;
-        const size_t at = ring + maremba::OutputHeadroom::LatencyFrames(44100);
+        const size_t at = ring + protocodus::OutputStage<7>::DelayFor(44100);
         for (size_t i = at + 2; i < at + 132; ++i) {
             const double d = static_cast<double>(x[i]) - 2.0 * x[i - 1] + x[i - 2];
             e += d * d;
@@ -2807,7 +2807,7 @@ void TestBendModulationStability()
                 for (int i = 0; i < 64; ++i) {
                     peak = std::max({ peak, static_cast<double>(std::fabs(buf[kCloseL][i])), static_cast<double>(std::fabs(buf[kCloseR][i])) });
                     for (int c = 0; c < kNumChannels; ++c)
-                        finite = finite && std::isfinite(buf[c][i]) && std::abs(buf[c][i]) <= maremba::OutputHeadroom::kCeiling;
+                        finite = finite && std::isfinite(buf[c][i]) && std::abs(buf[c][i]) <= maremba::kDirectOutputCeiling;
                 }
             }
             CHECK(finite && source.finite && peak > 1e-8 && source.combined > 1e-8

@@ -230,7 +230,7 @@ ArrivalResult CheckArrival(int note, double rate, int quality) {
             const auto& h = kCloseHrtfProfiles[kCloseHrtfSourceProfile[ids[emitter]]];
             const double distance = CaptureDistance(CaptureSourcePosition(ids[emitter]), CloseHeadCentre());
             const double delay = distance / kCaptureSpeedOfSound + (ear ? .5 : -.5) * h.residualItdSeconds
-                + OutputHeadroom::LatencyFrames(rate) / rate;
+                + protocodus::OutputStage<7>::DelayFor(rate) / rate;
             const auto wave = Transform(source[lane].data(), source[lane].size(), hz, rate)
                 * Hrtf(h, ear, hz) * (CloseCapture::kReferenceDistance / distance)
                 * double(gain) * std::polar(1.0, -2 * M_PI * hz * delay);

@@ -151,12 +151,13 @@ public:
         float room = source.active ? source.buffer[2][subsample] : 0.0f;
         bool any = false;
         int k = 0;
-#if MAREMBA_SIMD
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
+        using dsp_math::Float4;
         // The products four to a vector; the sums still take one term at a
         // time, in order.
-        const Float4 scales = SplatFloat4(scale), roomScales = SplatFloat4(roomReferenceScale);
+        const Float4 scales = Float4::Splat(scale), roomScales = Float4::Splat(roomReferenceScale);
         for (; k + 4 <= count; k += 4) {
-            const Float4 term = scales * LoadFloat4(pressure + k);
+            const Float4 term = scales * Float4::Load(pressure + k);
             const Float4 roomTerm = term * roomScales;
             any = any || term[0] != 0.0f || term[1] != 0.0f || term[2] != 0.0f || term[3] != 0.0f;
             for (int lane = 0; lane < 4; ++lane) {
@@ -212,8 +213,8 @@ public:
         const float dryL = closeL*closeGain + piezo*.707f*piezoGain;
         const float dryR = closeR*closeGain + piezo*.707f*piezoGain;
         const float mid = .5f*(dryL+dryR+(roomL+roomR)*roomGain);
-        const float side = .5f*((dryR-dryL)*std::clamp(width,0.0f,2.0f)
-                            +(roomR-roomL)*roomGain*std::clamp(width,0.0f,1.0f));
+        const float side = .5f*((dryR-dryL)*Clamp(width,0.0f,2.0f)
+                            +(roomR-roomL)*roomGain*Clamp(width,0.0f,1.0f));
         mainL = kMasterMixScale*(mid-side);
         mainR = kMasterMixScale*(mid+side);
     }

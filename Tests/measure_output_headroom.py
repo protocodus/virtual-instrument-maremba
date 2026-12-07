@@ -24,9 +24,12 @@ from scipy.signal import resample_poly
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/SlidingMinimum.h",
-           "Source/DSP/OutputHeadroom.h", "Source/DSP/OutputPeakKernel.h", "Source/DSP/DspMath.h",
+           "External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/OutputStage.h",
+           "External/ProtocodusDSP/Source/ProtocodusDSP/Math/Builtins.h",
+           "External/ProtocodusDSP/Source/ProtocodusDSP/Math/FastMath.h",
+           "Source/DSP/MainCalibration.h", "Source/DSP/DspMath.h",
            "Tests/OutputHeadroomReconstructionProbe.cpp",
-           "Tests/generate_output_peak_kernel.py", "Tests/measure_output_headroom.py")
+           "Tests/measure_output_headroom.py")
 
 
 def sha256(path):

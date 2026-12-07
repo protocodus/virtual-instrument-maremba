@@ -71,6 +71,7 @@ int main() {
 ''')
         compiler = "clang++" if subprocess.run(["which", "clang++"], capture_output=True).returncode == 0 else "g++"
         subprocess.run([compiler, "-std=c++17", "-O2", "-I", str(DSP),
+                        "-I", str(ROOT / "External/ProtocodusDSP/Source"),
                         str(source), "-o", str(path / "geometry")], check=True)
         rows = np.array([[float(x) for x in line.split()] for line in
                          subprocess.check_output([str(path / "geometry")], text=True).splitlines()])

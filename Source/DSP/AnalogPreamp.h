@@ -1,8 +1,6 @@
 #pragma once
 
 #include "DspMath.h"
-#include <algorithm>
-#include <cmath>
 #include <initializer_list>
 
 namespace maremba {
@@ -29,7 +27,7 @@ public:
     // flat under the next attack.
     void SnapTone(float warmth) {
         mCachedWarmth = warmth;
-        mLowGain = std::exp2(warmth);
+        mLowGain = static_cast<float>(Exp2(static_cast<double>(warmth)));
         mHighGain = 1.0f / mLowGain;
         mSmoothLow = mLowGain;
         mSmoothHigh = mHighGain;
@@ -47,17 +45,17 @@ public:
     // True when no filter state is subnormal (unit testing)
     bool HasNoSubnormalState() const {
         for (float x : { mDcBlockInL, mDcBlockOutL, mDcBlockInR, mDcBlockOutR, mTiltLowL, mTiltLowR, mPreviousDriveL, mPreviousDriveR }) {
-            if (std::fpclassify(x) == FP_SUBNORMAL) return false;
+            if (IsSubnormal(x)) return false;
         }
         return true;
     }
 
     void SetSampleRate(double sampleRate) {
         mSampleRate = sampleRate > 8000.0 ? sampleRate : kReferenceRate;
-        mToneAlpha = static_cast<float>(1.0-std::exp(-1.0/(.005*mSampleRate)));
-        mTiltAlpha = static_cast<float>(1.0 - std::exp(-kTwoPiD * 450.0 / mSampleRate));
+        mToneAlpha = static_cast<float>(1.0-Exp(-1.0/(.005*mSampleRate)));
+        mTiltAlpha = static_cast<float>(1.0 - Exp(-kTwoPiD * 450.0 / mSampleRate));
         // DC blocker corner in Hz (was a fixed per-sample pole, i.e. a corner that moved with the rate)
-        mDcPole = static_cast<float>(std::exp(-kTwoPiD * kDcBlockHz / mSampleRate));
+        mDcPole = static_cast<float>(Exp(-kTwoPiD * kDcBlockHz / mSampleRate));
     }
 
     // Main-bus preamplifier. The first 10% is exactly linear (+0.10 dB at
@@ -69,15 +67,15 @@ public:
         bool bypass = true;
     };
     static DriveCoefficients PrepareDrive(float drive) {
-        drive = FastIsFinite(drive) ? std::clamp(drive, 0.0f, 1.0f) : 0.1f;
-        const float cleanGain = 1.0f + 0.12f * std::min(drive, 0.1f);
+        drive = FastIsFinite(drive) ? Clamp(drive, 0.0f, 1.0f) : 0.1f;
+        const float cleanGain = 1.0f + 0.12f * Min(drive, 0.1f);
         if (drive <= 0.1f) return {1.0f, 1.0f, cleanGain, 0.0f, true};
         const float travel = (drive - 0.1f) / 0.9f;
-        const float inputGain = std::exp2(4.0f * travel);
-        const float onset = std::min((drive - 0.1f) / 0.12f, 1.0f);
+        const float inputGain = static_cast<float>(Exp2(4.0 * static_cast<double>(travel)));
+        const float onset = Min((drive - 0.1f) / 0.12f, 1.0f);
         const float wet = onset * onset * (3.0f - 2.0f * onset);
         return {inputGain / kDriveRail,
-                cleanGain * kDriveRail / (std::sqrt(inputGain) * (1.0f - kDriveBias * kDriveBias)),
+                cleanGain * kDriveRail / (FastSqrt(inputGain) * (1.0f - kDriveBias * kDriveBias)),
                 cleanGain, wet, false};
     }
     // Instantaneous transfer for calibration. Production uses the integral
@@ -124,7 +122,7 @@ public:
         // smooth the actual gains over 5 ms, including transitions through flat.
         if (warmth != mCachedWarmth) {
             mCachedWarmth = warmth;
-            mLowGain = std::exp2(warmth);
+            mLowGain = static_cast<float>(Exp2(static_cast<double>(warmth)));
             mHighGain = 1.0f / mLowGain;
         }
         mSmoothLow += mToneAlpha * (mLowGain - mSmoothLow);

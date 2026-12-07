@@ -1,9 +1,8 @@
 #pragma once
 
+#include "DspMath.h"
 #include "MarimbaModel.h"
 #include "ModalExcitation.h"
-#include <algorithm>
-#include <cmath>
 
 namespace maremba {
 
@@ -40,15 +39,15 @@ struct ModalRadiationReadout {
 // Bars take their length and width from the generated carved-bar geometry.
 inline ModalRadiationGeometry GetModalRadiationGeometry(EMarimbaModel model, double fundamentalHz,
                                                         double barLength = 0.0, double barWidth = 0.0) {
-    const double scale = std::sqrt(261.625565 / std::clamp(fundamentalHz, 16.0, 20000.0));
+    const double scale = FastSqrt(261.625565 / Clamp(fundamentalHz, 16.0, 20000.0));
     if (model == EMarimbaModel::KalimbaArtisan) {
-        const double length = std::clamp(.061 * std::pow(261.625565 / std::clamp(fundamentalHz, 16.0, 20000.0), .55),
-                                         .018, .120);
+        const double length = Clamp(.061 * Pow(261.625565 / Clamp(fundamentalHz, 16.0, 20000.0), .55),
+                                    .018, .120);
         return {length, .0045, {.88 * length, .008, .028},
                 {.55 * length, .12, .60}, .12, .28};
     }
-    const double length = barLength > 0.0 ? barLength : std::clamp(.350 * scale, .115, .720);
-    const double width = barWidth > 0.0 ? barWidth : std::clamp(.055 * std::sqrt(scale), .030, .080);
+    const double length = barLength > 0.0 ? barLength : Clamp(.350 * scale, .115, .720);
+    const double width = barWidth > 0.0 ? barWidth : Clamp(.055 * FastSqrt(scale), .030, .080);
     return {length, width, {.33 * length, .020, .080},
             {.55 * length, .25, .90}, 1.0, 1.0};
 }
@@ -167,16 +166,16 @@ struct ModalRadiationPaths {
 inline ModalRadiationPaths PrepareModalRadiationPaths(const ModalRadiationGeometry& geometry,
                                                       const ModalRadiationPoint& microphone) {
     ModalRadiationPaths paths{};
-    const double length = std::max(geometry.length, .001);
-    const double width = std::max(geometry.width, .0001);
-    const double z = std::max(std::abs(microphone.z), .002);
+    const double length = Max(geometry.length, .001);
+    const double width = Max(geometry.width, .0001);
+    const double z = Max(FastAbs(microphone.z), .002);
     const double dxCentre = microphone.x - .5 * length;
-    const double centreDistance = std::sqrt(dxCentre * dxCentre + microphone.y * microphone.y + z * z);
+    const double centreDistance = FastSqrt(dxCentre * dxCentre + microphone.y * microphone.y + z * z);
     for (int point = 0; point < kRadiationNodes; ++point) {
         const double dx = microphone.x - kModalRadiationNodes[point].x * length;
         for (int side = 0; side < 2; ++side) {
             const double dy = microphone.y - (side ? 1.0 : -1.0) * width * .288675134594813;
-            const double distance = std::sqrt(dx * dx + dy * dy + z * z);
+            const double distance = FastSqrt(dx * dx + dy * dy + z * z);
             paths.weight[point][side] = kModalRadiationNodes[point].weight / distance;
             paths.delta[point][side] = distance - centreDistance;
         }
@@ -186,7 +185,7 @@ inline ModalRadiationPaths PrepareModalRadiationPaths(const ModalRadiationGeomet
 
 inline ModalRadiationCoefficient ProjectModalSurface(const double* shapeAtNodes, double frequencyHz,
                                                      const ModalRadiationPaths& paths) {
-    const double k = 2.0 * 3.14159265358979323846 * std::max(frequencyHz, 0.0) / 343.0;
+    const double k = kTwoPiD * Max(frequencyHz, 0.0) / 343.0;
     // The phases first (independent, so they vectorize), then the sums, one
     // chain per side of the bar.
     double sine[kRadiationNodes][2], cosine[kRadiationNodes][2];
@@ -200,7 +199,7 @@ inline ModalRadiationCoefficient ProjectModalSurface(const double* shapeAtNodes,
             const double weight = shape * paths.weight[point][side];
             sumReal[side] += weight * cosine[point][side];
             sumImag[side] -= weight * sine[point][side];
-            sumWeight[side] += std::abs(weight);
+            sumWeight[side] += FastAbs(weight);
         }
     }
     const double normalization = sumWeight[0] + sumWeight[1];
@@ -208,7 +207,7 @@ inline ModalRadiationCoefficient ProjectModalSurface(const double* shapeAtNodes,
     double real = (sumReal[0] + sumReal[1]) / normalization;
     double imag = (sumImag[0] + sumImag[1]) / normalization;
     // Only guards floating-point roundoff; the triangle inequality sets the bound.
-    const double magnitude = std::sqrt(real * real + imag * imag);
+    const double magnitude = FastSqrt(real * real + imag * imag);
     if (magnitude > 1.0) { real /= magnitude; imag /= magnitude; }
     return {real, imag};
 }
@@ -230,9 +229,9 @@ inline double BarDirectRadiationScale(double frequencyHz, double width) {
     // static: MSVC will not use a plain constexpr local in an uncaptured lambda.
     static constexpr double kEdgePath = 1.6;
     const auto efficiency = [](double frequency, double barWidth) {
-        const double kd = 2.0 * 3.14159265358979323846 * std::max(frequency, 0.0) / 343.0
+        const double kd = kTwoPiD * Max(frequency, 0.0) / 343.0
                         * kEdgePath * barWidth;
-        return kd / std::sqrt(1.0 + kd * kd);
+        return kd / FastSqrt(1.0 + kd * kd);
     };
     return efficiency(frequencyHz, width) / efficiency(1046.502261, .055);
 }
@@ -258,7 +257,7 @@ inline ModalRadiationReadout ComputeModalRadiation(int mode, double frequencyHz,
     // the bridge. Fixed quadrature keeps trigger work bounded.
     if (mode == 0) return {};
     const auto blend = [](ModalRadiationCoefficient field, double strength) {
-        strength = std::clamp(strength, 0.0, 1.0);
+        strength = Clamp(strength, 0.0, 1.0);
         return ModalRadiationCoefficient{1.0 - strength + strength * field.real,
                                          strength * field.imag};
     };

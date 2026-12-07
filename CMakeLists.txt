@@ -25,7 +25,7 @@ endif()
 
 # The DSP version is the product version (Rack devices take X.Y.Z from it).
 # C is required too: JUCE's macOS AU and Standalone wrappers compile C sources.
-project(Maremba VERSION 1.6.6 LANGUAGES C CXX)
+project(Maremba VERSION 1.6.7 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -340,14 +340,11 @@ if(BUILD_TESTING)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
-        # Generated tables must match their generators; neither check needs NumPy.
-        add_test(NAME Maremba.OutputPeakKernel
-                 COMMAND "${Python3_EXECUTABLE}" Tests/generate_output_peak_kernel.py --check
-                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        # Generated tables must match their generators; does not need NumPy.
         add_test(NAME Maremba.CloseHrtf
                  COMMAND "${Python3_EXECUTABLE}" Tests/generate_close_hrtf.py --check
                  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-        set_tests_properties(Maremba.OutputPeakKernel Maremba.CloseHrtf PROPERTIES LABELS unit)
+        set_tests_properties(Maremba.CloseHrtf PROPERTIES LABELS unit)
         # The committed demo phrases are what the writer writes (G3a).
         add_test(NAME Maremba.DemoMidiSources
                  COMMAND "${Python3_EXECUTABLE}" Tools/write_preset_midi.py --check

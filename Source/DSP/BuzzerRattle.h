@@ -2,7 +2,6 @@
 
 #include "DspMath.h"
 #include <algorithm>
-#include <cmath>
 
 namespace maremba {
 
@@ -26,22 +25,24 @@ public:
     void Configure(double sampleRate, double driveScale = 1.0) {
         const double fs = sampleRate > 8000.0 ? sampleRate : 88200.0;
         mStep = 1.0 / fs;
-        mDriveScale = 1.0 / std::max(driveScale, 1.0e-3);
+        mDriveScale = 1.0 / Max(driveScale, 1.0e-3);
         static constexpr double kHz[kModes] = {3100.0, 5600.0};
         static constexpr double kQ[kModes] = {25.0, 20.0};
         static constexpr double kLevel[kModes] = {1.0, 0.6};
         for (int i = 0; i < kModes; ++i) {
-            const double w = 2.0 * 3.14159265358979323846 * std::min(kHz[i], 0.42 * fs) / fs;
-            const double r = std::exp(-0.5 * w / kQ[i]);
-            mRing[i].c = 2.0 * r * std::cos(w);
+            const double w = kTwoPiD * Min(kHz[i], 0.42 * fs) / fs;
+            const double r = Exp(-0.5 * w / kQ[i]);
+            double s = 0.0, c = 1.0;
+            SinCos(w, s, c);
+            mRing[i].c = 2.0 * r * c;
             mRing[i].s = r * r;
-            mRing[i].b = kLevel[i] * std::sin(w);
+            mRing[i].b = kLevel[i] * s;
         }
     }
 
     // amount 0..1 (Buzz): 0 lifts the buzzers off the board entirely.
     void SetLooseness(double amount, double tension = 0.5) {
-        amount = std::clamp(amount, 0.0, 1.0);
+        amount = Clamp(amount, 0.0, 1.0);
         mActive = amount > 0.001;
         if (!mActive) mHeight = mVelocity = 0.0;   // taken off: no late landing
         // Tightens quickly toward low settings, so low nonzero Buzz only
@@ -49,8 +50,8 @@ public:
         // board far harder than its ring does.
         // A tighter retaining wire increases the load needed for lift-off.
         // The centre keeps the existing buzzer voicing exactly.
-        mPreload = 3000.0 * std::exp(2.79 * (1.0 - amount))
-                 * std::exp2(2.0 * (std::clamp(tension, 0.0, 1.0) - 0.5));
+        mPreload = 3000.0 * Exp(2.79 * (1.0 - amount))
+                 * Exp2(2.0 * (Clamp(tension, 0.0, 1.0) - 0.5));
         // A looser ring also rings more freely once it has landed.
         mLevel = 0.3 + 0.7 * amount;
     }
@@ -70,7 +71,7 @@ public:
     }
     bool HasNoSubnormalState() const {
         for (double value : {mHeight, mVelocity, mRing[0].y1, mRing[0].y2, mRing[1].y1, mRing[1].y2})
-            if (std::fpclassify(value) == FP_SUBNORMAL) return false;
+            if (IsSubnormal(value)) return false;
         return true;
     }
     double Energy() const {

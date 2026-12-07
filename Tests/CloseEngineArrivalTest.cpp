@@ -68,7 +68,7 @@ void Run(int model,int note,double rate,int quality) {
     const int factor=factors[static_cast<std::size_t>(quality)];
     const int frames=static_cast<int>(std::ceil(.080*rate));
     const int fadeFrame=static_cast<int>(std::ceil(.040*rate));
-    const int latency=OutputHeadroom::LatencyFrames(rate);
+    const int latency=protocodus::OutputStage<7>::DelayFor(rate);
     // Direct outputs carry only their calibration (never Volume).
     const float closeGain=CaptureScene::kMasterMixScale*MarembaEngine::kCloseStemTrim;
     const float piezoGain=CaptureScene::kMasterMixScale*MarembaEngine::kPiezoStemTrim;

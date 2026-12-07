@@ -2,8 +2,8 @@
 
 #include "DspMath.h"
 #include "MarimbaModel.h"
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include <array>
-#include <cmath>
 #include <algorithm>
 
 namespace maremba {
@@ -16,7 +16,8 @@ class FrameBody {
 public:
     void Reset() {
         for (auto& mode : mModes) mode.y1 = mode.y2 = 0.0;
-        mInput1 = mInput2 = mHpInPrev = mHpOutPrev = 0.0;
+        mInput1 = mInput2 = 0.0;
+        mHp.Reset();
     }
 
     void FlushTiny() {
@@ -26,24 +27,23 @@ public:
         }
         if (FastAbs(mInput1) < 1.0e-15) mInput1 = 0.0;
         if (FastAbs(mInput2) < 1.0e-15) mInput2 = 0.0;
-        if (FastAbs(mHpInPrev) < 1.0e-15) mHpInPrev = 0.0;
-        if (FastAbs(mHpOutPrev) < 1.0e-15) mHpOutPrev = 0.0;
+        mHp.Flush(1.0e-15);
     }
 
     bool HasNoSubnormalState() const {
         for (const auto& mode : mModes)
-            if (std::fpclassify(mode.y1) == FP_SUBNORMAL || std::fpclassify(mode.y2) == FP_SUBNORMAL)
+            if (IsSubnormal(mode.y1) || IsSubnormal(mode.y2))
                 return false;
-        return std::fpclassify(mInput1) != FP_SUBNORMAL && std::fpclassify(mInput2) != FP_SUBNORMAL
-            && std::fpclassify(mHpInPrev) != FP_SUBNORMAL && std::fpclassify(mHpOutPrev) != FP_SUBNORMAL;
+        return !IsSubnormal(mInput1) && !IsSubnormal(mInput2)
+            && !IsSubnormal(mHp.x1) && !IsSubnormal(mHp.y1);
     }
 
     void Configure(double sampleRate, double frameFreq, double frameQ,
                    EMarimbaModel model = EMarimbaModel::ImperialRosewood) {
         const double fs = sampleRate > 8000.0 ? sampleRate : 44100.0;
-        const int index = std::clamp(static_cast<int>(model), 0, 3);
-        const double f1 = std::clamp(frameFreq, 40.0, 300.0);
-        const double q1 = std::clamp(frameQ, 1.0, 2.5);
+        const int index = Clamp(static_cast<int>(model), 0, 3);
+        const double f1 = Clamp(frameFreq, 40.0, 300.0);
+        const double q1 = Clamp(frameQ, 1.0, 2.5);
         // Rail/end-cheek, wooden box panels, bamboo frame, or kalimba board.
         static constexpr double secondRatio[4] = {2.85, 2.35, 3.15, 1.83};
         static constexpr double thirdRatio[4] = {5.2, 4.1, 5.6, 3.47};
@@ -55,23 +55,23 @@ public:
                                   (index == 3 ? 0.055 : 0.035) * radiationScale};
         for (int i = 0; i < 3; ++i) {
             auto& mode = mModes[i];
-            const double frequency = std::min(frequencies[i], fs * 0.1);
+            const double frequency = Min(frequencies[i], fs * 0.1);
             const double q = q1 * (i == 2 ? 0.75 : 1.0);
             const double w = kTwoPiD * frequency / fs;
-            const double r = std::exp(-kPiD * frequency / (q * fs));
+            const double r = Exp(-kPiD * frequency / (q * fs));
             // Preserve amplitude/phase across a live instrument change.
             // Reusing the old delayed state with a new frequency can pump it.
             protocodus::dsp::modal::RetuneDirectResonatorState(mode.y1, mode.y2, mode.r, mode.w, r, w);
             mode.r = r;
             mode.w = w;
-            mode.c = 2.0 * r * std::cos(w);
+            mode.c = 2.0 * r * Cos(w);
             mode.s = r * r;
-            const double rRef = std::exp(-kPiD * frequency / (q * kReferenceRate));
+            const double rRef = Exp(-kPiD * frequency / (q * kReferenceRate));
             const double wRef = kTwoPiD * frequency / kReferenceRate;
             const double centreGain = (1.0 - rRef) * weights[i] / ResonatorDenominatorAt(rRef, wRef);
-            mode.b = centreGain * ResonatorDenominatorAt(r, w) / (2.0 * std::sin(w));
+            mode.b = centreGain * ResonatorDenominatorAt(r, w) / (2.0 * Sin(w));
         }
-        mHpAlpha = std::exp(-kTwoPiD * 70.0 / fs);
+        mHp.Set(fs, 70.0);
     }
 
     float Process(float mechanicalIn) {
@@ -85,17 +85,14 @@ public:
             mode.y1 = y;
             raw += y;
         }
-        const double out = mHpAlpha * (mHpOutPrev + raw - mHpInPrev);
-        mHpInPrev = raw;
-        mHpOutPrev = out;
-        return static_cast<float>(out);
+        return static_cast<float>(mHp.Process(raw));
     }
 
 private:
     struct Mode { double y1 = 0.0, y2 = 0.0, c = 0.0, s = 0.0, b = 0.0, r = 0.0, w = 0.0; };
     std::array<Mode, 3> mModes{};
     double mInput1 = 0.0, mInput2 = 0.0;
-    double mHpAlpha = 0.99, mHpInPrev = 0.0, mHpOutPrev = 0.0;
+    protocodus::dsp::filters::DcBlocker mHp;
 };
 
 } // namespace maremba

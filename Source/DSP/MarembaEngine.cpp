@@ -1,10 +1,10 @@
 #include "MarembaEngine.h"
 #include <algorithm>
-#include <cmath>
 #include "DspMath.h"
 #include "DecayControl.h"
 #include "MainVolume.h"
 #include "MainCalibration.h"
+#include "ProtocodusDSP/Control/Smoother.h"
 
 namespace maremba {
 
@@ -103,9 +103,9 @@ MarembaEngine::MarembaEngine(double sampleRate)
     // A host-rate change re-creates the engine and its preallocated histories.
     mMicMixer.Allocate(mBaseSampleRate);
     mMainPickup.Allocate(mBaseSampleRate);
-    mOutputHeadroom.SetSampleRate(mBaseSampleRate);
-    mVolumeAlpha = static_cast<float>(1.0 - std::exp(-1.0 / (kVolumeSmoothingSeconds * mBaseSampleRate)));
-    mDriveAlpha = static_cast<float>(1.0 - std::exp(-1.0 / (0.010 * mBaseSampleRate)));
+    ConfigureMarembaOutputStage(mOutputHeadroom, mBaseSampleRate);
+    mVolumeAlpha = static_cast<float>(1.0 - Exp(-1.0 / (kVolumeSmoothingSeconds * mBaseSampleRate)));
+    mDriveAlpha = static_cast<float>(1.0 - Exp(-1.0 / (0.010 * mBaseSampleRate)));
     mQuietFramesNeeded = static_cast<int>(kTailHoldSeconds * mBaseSampleRate);
     Reset();
 }
@@ -274,7 +274,7 @@ void MarembaEngine::SetParameters(const EngineParameters& params) {
     if (p.resonatorCoupling != previousCoupling) {
         for (int i = 0; i < kVoicePoolSize; ++i)
             if (mVoices[i].IsActive())
-                mRoutes[i].boxAir = std::pow(std::min(1.0f, p.resonatorCoupling + mRoutes[i].coupling) / 0.7, 0.75);
+                mRoutes[i].boxAir = Pow(Min(1.0f, p.resonatorCoupling + mRoutes[i].coupling) / 0.7, 0.75);
     }
 
     mLimiter.SetTimes(p.compAttack, p.compRelease);
@@ -343,8 +343,7 @@ void MarembaEngine::SnapLiveControls() {
 
 void MarembaEngine::SmoothLiveControls() {
     const auto smooth = [this](float& value, float target) {
-        value += mVolumeAlpha * (target - value);
-        if (FastAbs(target - value) < 1.0e-5f) value = target;
+        value = protocodus::dsp::control::SettlingGlide(value, target, mVolumeAlpha, 1.0e-5f);
     };
     smooth(mBodyGain, mParams.bodyBloom);
     smooth(mSympatheticGain, mParams.sympathetic);
@@ -356,8 +355,7 @@ void MarembaEngine::SmoothLiveControls() {
     smooth(mMainModelGain, kMainModelCalibration[static_cast<std::size_t>(mParams.model)]);
     // The nonlinear input-gain taper needs a gentler sweep than a linear
     // capture fader. Ten milliseconds keeps live changes free of sharp edges.
-    mDrive += mDriveAlpha * (mParams.preampDrive - mDrive);
-    if (FastAbs(mParams.preampDrive - mDrive) < 1.0e-5f) mDrive = mParams.preampDrive;
+    mDrive = protocodus::dsp::control::SettlingGlide(mDrive, mParams.preampDrive, mDriveAlpha, 1.0e-5f);
     const std::array<float, 3> stemTrim = StemTrimsFor(mParams.model);
     for (std::size_t stem = 0; stem < stemTrim.size(); ++stem) smooth(mStemTrim[stem], stemTrim[stem]);
     // Finish the audible fade before clearing a bypassed branch. Re-enabling
@@ -454,10 +452,10 @@ float MarembaEngine::MapVelocity(float vel) const {
     float curve = vel;
     switch (mParams.velocityCurve) {
         case 0: // Soft: light touch plays loud
-            curve = std::sqrt(vel);
+            curve = FastSqrt(vel);
             break;
         case 2: // Hard: needs force to play loud
-            curve = std::pow(vel, 1.55f);
+            curve = static_cast<float>(Pow(static_cast<double>(vel), 1.55));
             break;
         case 3: // Sigmoid (formerly Expressive)
             curve = vel * vel * (3.0f - 2.0f * vel);
@@ -475,8 +473,8 @@ float MarembaEngine::MapControlVelocity(float vel) const {
     // depth. The physical excitation mapper and its drive floor stay separate.
     const float v = std::clamp((vel - 1.0f / 127.0f) * (127.0f / 126.0f), 0.0f, 1.0f);
     switch (mParams.velocityCurve) {
-        case 0: return std::sqrt(v);
-        case 2: return std::pow(v, 1.55f);
+        case 0: return FastSqrt(v);
+        case 2: return static_cast<float>(Pow(static_cast<double>(v), 1.55));
         case 3: return v * v * (3.0f - 2.0f * v);
         default: return v;
     }
@@ -649,7 +647,7 @@ int MarembaEngine::TriggerNote(int noteNumber, float velocity, float positionOff
     route.body = velocityOffset(mParams.velocityToBloom);
     route.sympathetic = velocityOffset(mParams.velocityToSympathetic);
     route.coupling = velocityOffset(mParams.velocityToCoupling);
-    route.boxAir = std::pow(coupling / 0.7, 0.75);
+    route.boxAir = Pow(coupling / 0.7, 0.75);
     route.buzz = velocityOffset(mParams.velocityToBuzz);
     route.tension = velocityOffset(mParams.velocityToTension);
     mBodyVelocityActive = mBodyVelocityActive || route.body > 0.0f;
@@ -700,7 +698,7 @@ void MarembaEngine::DampAll() {
     for (auto& key : mKeys) key.held = key.rolling = false;
     mHeldKeys = 0;
     // The hands that stop the struck keys also stop the ones ringing along.
-    mMeshDampPole = std::exp(-GetModelParams(static_cast<EMarimbaModel>(mParams.model)).handDampRate / InternalRate());
+    mMeshDampPole = Exp(-GetModelParams(static_cast<EMarimbaModel>(mParams.model)).handDampRate / InternalRate());
     mMeshDamping = true;
     for (auto& voice : mVoices) {
         if (voice.IsActive()) voice.StartDamping();
@@ -804,7 +802,7 @@ void MarembaEngine::RenderBatch(float* outMainL, float* outMainR,
 
     const float volumeTarget = MainVolumeGain(mParams.volume);
     const bool kalimba = mParams.model == static_cast<int>(EMarimbaModel::KalimbaArtisan);
-    const float coverAlpha = static_cast<float>(1.0 - std::exp(-1.0 / (kCoverSmoothingSeconds * mBaseSampleRate)));
+    const float coverAlpha = static_cast<float>(1.0 - Exp(-1.0 / (kCoverSmoothingSeconds * mBaseSampleRate)));
     // Receiver identities do not change inside a batch, including a pending
     // rate switch. Resolve their physical source slots once, not at every
     // oversampled step of each receiver.
@@ -844,8 +842,7 @@ void MarembaEngine::RenderBatch(float* outMainL, float* outMainR,
         mClock += 1.0;
         const float coverTarget = kalimba ? mParams.modWheel : 0.0f;
         if (mCover != coverTarget) {
-            mCover += coverAlpha * (coverTarget - mCover);
-            if (FastAbs(coverTarget - mCover) < 1.0e-4f) mCover = coverTarget;
+            mCover = protocodus::dsp::control::SettlingGlide(mCover, coverTarget, coverAlpha, 1.0e-4f);
             mKalimbaBody.SetCover(mCover);
         }
         const bool meshOn = mMeshRunning;
@@ -1033,7 +1030,7 @@ void MarembaEngine::RenderBatch(float* outMainL, float* outMainR,
         for (int k = 0; k < kNumDirectOuts; ++k) {
             if (direct[k]) {
                 if (!mDirectRunning[k]) {
-                    mOutputHeadroom.ResetDirect(k);
+                    mOutputHeadroom.ResetChannel(static_cast<std::size_t>(k + 2));
                     mDirectRunning[k] = true;
                 }
                 frame[k + 2] = capture[k] * (CaptureScene::kMasterMixScale * mStemTrim[static_cast<std::size_t>(k / 2)]);
@@ -1055,8 +1052,9 @@ void MarembaEngine::RenderBatch(float* outMainL, float* outMainR,
 
         // Independent Main/Close/Room/Piezo gain controllers anticipate
         // overloads by 2 ms. Quiet audio retains its level; one hot capture
-        // cannot turn down another. Every stereo pair shares its gain.
-        mOutputHeadroom.Process(frame, kMainPeakCeiling);
+        // cannot turn down another. Each stereo pair shares its gain
+        // (with per-channel ceiling clamping preventing 1-ULP overshoots).
+        mOutputHeadroom.Process(frame);
         outMainL[f] = frame[0] * mSwitchGain;
         outMainR[f] = frame[1] * mSwitchGain;
         for (int k = 0; k < kNumDirectOuts; ++k)

@@ -57,7 +57,8 @@ int main() {
         }
         if(cover<lower || cover>upper) {
             const auto old=values(legacy(cover));
-            for(int i=0;i<3;++i)check(std::memcmp(&current[i],&old[i],sizeof(double))==0,
+            // KalimbaBody.h uses libm-free FastMath::Pow/Log (double precision within ~4e-15 of libm).
+            for(int i=0;i<3;++i)check(std::abs(current[i]-old[i])<1e-13,
                                      "coefficient outside the transition changed");
             ++unchanged;
         }

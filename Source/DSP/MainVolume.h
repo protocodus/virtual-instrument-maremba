@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cmath>
+#include "DspMath.h"
 
 // Normalized Main amplitude: 85% is unity; full travel adds 7.04 dB.
 // The existing Main calibration and 5 ms amplitude smoothing remain external.
@@ -10,7 +10,7 @@ namespace maremba {
 
 inline float MainVolumeGain(float knob) noexcept {
     // The engine already sanitizes parameters; make this standalone helper safe.
-    if (!std::isfinite(knob) || knob <= 0.0f) return 0.0f;
+    if (!FastIsFinite(knob) || knob <= 0.0f) return 0.0f;
     if (knob >= 1.0f) return 2.25f;
     constexpr float reference = 0.85f;
     constexpr float upperWidth = 0.15f;
@@ -20,7 +20,7 @@ inline float MainVolumeGain(float knob) noexcept {
     const float square = normalized * normalized;
     if (knob <= reference) return square;
     const float upper = (knob - reference) / upperWidth;
-    return square * std::exp(upperExponent * upper * upper);
+    return square * static_cast<float>(Exp(static_cast<double>(upperExponent * upper * upper)));
 }
 
 } // namespace maremba

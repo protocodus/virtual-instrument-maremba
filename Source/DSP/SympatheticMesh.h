@@ -2,11 +2,9 @@
 
 #include "DspMath.h"
 #include "MarimbaModel.h"
-#include "SimdLanes.h"
+#include "ProtocodusDSP/Math/Simd.h"
 #include "Tunings.h"
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 
 namespace maremba {
@@ -70,27 +68,29 @@ public:
             mPresent[i] = present;
             const double cents = (note - 69) * 100.0 + tuneOffsetCents + TuningOffsetCents(tuningScale, note)
                                + (keyDetuneCents ? keyDetuneCents[note] : 0.0f);
-            const double f = 440.0 * std::exp2(cents / 1200.0);
+            const double f = 440.0 * Exp2(cents / 1200.0);
             // Q = 1 / eta; a bar's resonator takes about half its
             // fundamental's Q (Hill's C2 keeps 0.54 of its bare decay). The
             // concert marimba's tubes take less: the Iowa MIS 2012 keys ring
             // 0.71-0.85 of the bare bars' decay through C2-C4, so 1 / 0.74.
             const double tube = model == EMarimbaModel::ImperialRosewood ? 1.35 : 2.0;
             const double eta = mTine ? TineFundamentalLossFactor(f) : tube * LossFactor(loss, f);
-            const double q = 1.0 / std::max(eta, 1.0e-4);
-            const double r = std::exp(-kPiD * f / (q * mSampleRate));
-            const double w = std::min(kTwoPiD * f / mSampleRate, 0.98 * kPiD);
+            const double q = 1.0 / Max(eta, 1.0e-4);
+            const double r = Exp(-kPiD * f / (q * mSampleRate));
+            const double w = Min(kTwoPiD * f / mSampleRate, 0.98 * kPiD);
             if (mS[i] > 0.0) {
                 protocodus::dsp::modal::RetuneDirectResonatorState(
                     mY1[i], mY2[i], FastSqrt(mS[i]), mW[i], r, w);
             }
             mW[i] = w;
-            mC[i] = 2.0 * r * std::cos(w);
+            double sinW = 0.0, cosW = 1.0;
+            SinCos(w, sinW, cosW);
+            mC[i] = 2.0 * r * cosW;
             mS[i] = r * r;
             // Rate-invariant band-pass with each model's radiation calibration.
             // Weight new excitation, preserving stored tail amplitude/phase
             // across live Model changes, as FrameBody does.
-            mB[i] = radiationScale * ResonatorDenominatorAt(r, w) / (2.0 * std::sin(w));
+            mB[i] = radiationScale * ResonatorDenominatorAt(r, w) / (2.0 * sinW);
             const double pan = mTine ? 0.5 + 0.40 * kTineSide[i] : 0.12 + 0.76 * (static_cast<double>(i) / (mCount - 1));
             mPanL[i] = 1.0 - pan;
             mPanR[i] = pan;
@@ -178,9 +178,9 @@ public:
 
     bool HasNoSubnormalState() const {
         for (int i = 0; i < kNumResonators; ++i) {
-            if (std::fpclassify(mY1[i]) == FP_SUBNORMAL || std::fpclassify(mY2[i]) == FP_SUBNORMAL
-                || std::fpclassify(mInput1[i]) == FP_SUBNORMAL || std::fpclassify(mInput2[i]) == FP_SUBNORMAL
-                || std::fpclassify(mDrive[i]) == FP_SUBNORMAL) return false;
+            if (IsSubnormal(mY1[i]) || IsSubnormal(mY2[i])
+                || IsSubnormal(mInput1[i]) || IsSubnormal(mInput2[i])
+                || IsSubnormal(mDrive[i])) return false;
         }
         return true;
     }
@@ -201,7 +201,11 @@ public:
 
 private:
     friend struct SympatheticMeshTestAccess;
-    template<bool Read, bool Pairs = MAREMBA_SIMD != 0>
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
+    template<bool Read, bool Pairs = true>
+#else
+    template<bool Read, bool Pairs = false>
+#endif
     inline void DispatchAdvance(float amount, float* receiverPressure) {
         if (mTine) AdvanceReceivers<true, true, Read, Pairs>(amount, receiverPressure);
         else if (mAllPresent) AdvanceReceivers<false, true, Read, Pairs>(amount, receiverPressure);
@@ -239,12 +243,13 @@ private:
     inline void AdvanceReceivers(float amount, float* receiverPressure) {
         constexpr int count = Tine ? kTines : kNumResonators;
         int i = 0;
-#if MAREMBA_SIMD
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
         if constexpr (Pairs) {
+            using dsp_math::Double2;
             // Two receivers a vector while both are plain receivers: present
             // and not sounding as voices, which is all but the held keys.
-            const Double2 gain = SplatDouble2(Tine ? kTineGain : kBarGain);
-            const Double2 level = SplatDouble2(amount);
+            const Double2 gain = Double2::Splat(Tine ? kTineGain : kBarGain);
+            const Double2 level = Double2::Splat(amount);
             for (; i + 1 < count; i += 2) {
                 const bool plain = (mSounding[i] | mSounding[i + 1]) == 0
                     && (AllPresent || (mPresent[i] && mPresent[i + 1]));
@@ -253,15 +258,15 @@ private:
                     AdvanceReceiver<Tine, AllPresent, Read>(i + 1, amount, receiverPressure);
                     continue;
                 }
-                const Double2 input = Tine ? LoadDouble2(&mDrive[i]) : SplatDouble2(mSharedDrive);
-                const Double2 drive = input - LoadDouble2(&mInput2[i]);
-                StoreDouble2(&mInput2[i], LoadDouble2(&mInput1[i]));
-                StoreDouble2(&mInput1[i], input);
-                const Double2 y1 = LoadDouble2(&mY1[i]);
-                const Double2 y = Resonate<Double2>(LoadDouble2(&mC[i]), y1, LoadDouble2(&mS[i]),
-                                                    LoadDouble2(&mY2[i]), LoadDouble2(&mB[i]), drive);
-                StoreDouble2(&mY2[i], y1);
-                StoreDouble2(&mY1[i], y);
+                const Double2 input = Tine ? Double2::Load(&mDrive[i]) : Double2::Splat(mSharedDrive);
+                const Double2 drive = input - Double2::Load(&mInput2[i]);
+                Double2::Load(&mInput1[i]).Store(&mInput2[i]);
+                input.Store(&mInput1[i]);
+                const Double2 y1 = Double2::Load(&mY1[i]);
+                const Double2 y = Resonate<Double2>(Double2::Load(&mC[i]), y1, Double2::Load(&mS[i]),
+                                                    Double2::Load(&mY2[i]), Double2::Load(&mB[i]), drive);
+                y1.Store(&mY2[i]);
+                y.Store(&mY1[i]);
                 if constexpr (Read) {
                     const Double2 pressure = y * level * gain;
                     receiverPressure[i] = static_cast<float>(pressure[0]);
@@ -313,7 +318,7 @@ private:
         int best = 0;
         int distance = 1000;
         for (int i = 0; i < kTines; ++i) {
-            const int d = std::abs(kTineNotes[i] - noteNumber);
+            const int d = Abs(kTineNotes[i] - noteNumber);
             if (d < distance) { distance = d; best = i; }
         }
         return kTineSlot[best];

@@ -1,7 +1,6 @@
 #pragma once
 
-#include <algorithm>
-#include <cmath>
+#include "DspMath.h"
 
 namespace maremba {
 
@@ -123,13 +122,13 @@ struct KalimbaMount {
 // Linear in log frequency between the generated notes; allocation-free and
 // trigger-time only.
 inline KalimbaMount GetKalimbaMount(double fundamentalHz) {
-    const double hz = std::clamp(fundamentalHz, kKalimbaMount[0].hz,
-                                 kKalimbaMount[kKalimbaMountPoints - 1].hz);
+    const double hz = Clamp(fundamentalHz, kKalimbaMount[0].hz,
+                            kKalimbaMount[kKalimbaMountPoints - 1].hz);
     int upper = 1;
     while (upper < kKalimbaMountPoints - 1 && kKalimbaMount[upper].hz < hz) ++upper;
     const auto& lo = kKalimbaMount[upper - 1];
     const auto& hi = kKalimbaMount[upper];
-    const double t = std::clamp(std::log(hz / lo.hz) / std::log(hi.hz / lo.hz), 0.0, 1.0);
+    const double t = Clamp(Log(hz / lo.hz) / Log(hi.hz / lo.hz), 0.0, 1.0);
     KalimbaMount mount{};
     for (int m = 0; m < 8; ++m) {
         mount.ratio[m] = lo.ratio[m] + t * (hi.ratio[m] - lo.ratio[m]);
@@ -143,11 +142,11 @@ inline KalimbaMount GetKalimbaMount(double fundamentalHz) {
 // units. Rigid-bridge reference for Carving and fundamental output calibration;
 // the as-built voice uses KalimbaMountedBridgeRatio for its modal balance.
 inline double KalimbaBridgeShearJump(int mode) {
-    const auto& data = kKalimbaBeamModes[std::clamp(mode, 0, 7)];
+    const auto& data = kKalimbaBeamModes[Clamp(mode, 0, 7)];
     const double b = data.beta;
     const auto third = [b](const KalimbaBeamSegment& s, double span, double u) {
-        return b * b * b * (s.ep * std::exp(b * (u - span)) - s.em * std::exp(-b * u)
-                            + s.cosine * std::sin(b * u) - s.sine * std::cos(b * u));
+        return b * b * b * (s.ep * Exp(b * (u - span)) - s.em * Exp(-b * u)
+                            + s.cosine * Sin(b * u) - s.sine * Cos(b * u));
     };
     // Rear span: x = u - span (x rises with u). Playing span: x = 1 - u.
     const double behind = third(data.rear, kKalimbaRearSpan, kKalimbaRearSpan);
@@ -156,22 +155,22 @@ inline double KalimbaBridgeShearJump(int mode) {
 }
 
 inline double KalimbaModeRatio(int mode) {
-    return kKalimbaBeamModes[std::clamp(mode, 0, 7)].ratio;
+    return kKalimbaBeamModes[Clamp(mode, 0, 7)].ratio;
 }
 
 inline double KalimbaSegmentValue(const KalimbaBeamSegment& segment, double beta,
                                  double span, double position) {
     const double z = beta * position;
-    return segment.ep * std::exp(beta * (position - span))
-         + segment.em * std::exp(-z)
-         + segment.cosine * std::cos(z) + segment.sine * std::sin(z);
+    return segment.ep * Exp(beta * (position - span))
+         + segment.em * Exp(-z)
+         + segment.cosine * Cos(z) + segment.sine * Sin(z);
 }
 
 // x=-.30 is the clamp, x=0 the bridge, x=1 the free end. This unscaled mode
 // shape is exposed for independent boundary/mass validation, not per-sample use.
 inline double KalimbaFullModeShape(int mode, double position) {
-    const auto& data = kKalimbaBeamModes[std::clamp(mode, 0, 7)];
-    position = std::clamp(position, -kKalimbaRearSpan, 1.0);
+    const auto& data = kKalimbaBeamModes[Clamp(mode, 0, 7)];
+    position = Clamp(position, -kKalimbaRearSpan, 1.0);
     return position < 0.0
         ? KalimbaSegmentValue(data.rear, data.beta, kKalimbaRearSpan, position + kKalimbaRearSpan)
         : KalimbaSegmentValue(data.playing, data.beta, 1.0, 1.0 - position);
@@ -182,20 +181,20 @@ inline double KalimbaFullModeShape(int mode, double position) {
 // .65+.35*Position playable-region mapping. Frequencies and shapes come from
 // the same boundary problem. This runs only at Trigger, never per sample.
 inline double KalimbaContactWeight(int mode, double position, double width) {
-    const auto& data = kKalimbaBeamModes[std::clamp(mode, 0, 7)];
-    position = std::clamp(position, 0.0, 1.0);
-    const double halfWidth = .5 * std::clamp(width, 0.0, .25);
-    const double lo = std::max(0.0, position - halfWidth);
-    const double hi = std::min(1.0, position + halfWidth);
+    const auto& data = kKalimbaBeamModes[Clamp(mode, 0, 7)];
+    position = Clamp(position, 0.0, 1.0);
+    const double halfWidth = .5 * Clamp(width, 0.0, .25);
+    const double lo = Max(0.0, position - halfWidth);
+    const double hi = Min(1.0, position + halfWidth);
     const double centre = 1.0 - .5 * (lo + hi);
     const double h = data.beta * .5 * (hi - lo);
-    const double hyperbolicAverage = h > 1.e-3 ? (std::exp(h) - std::exp(-h)) / (2.0 * h)
+    const double hyperbolicAverage = h > 1.e-3 ? (Exp(h) - Exp(-h)) / (2.0 * h)
         : 1.0 + h * h / 6.0 + h * h * h * h / 120.0;
-    const double circularAverage = h > 1.e-8 ? std::sin(h) / h : 1.0;
+    const double circularAverage = h > 1.e-8 ? Sin(h) / h : 1.0;
     const double z = data.beta * centre;
     const auto& s = data.playing;
-    const double hyperbolic = s.ep * std::exp(data.beta * (centre - 1.0)) + s.em * std::exp(-z);
-    const double circular = s.cosine * std::cos(z) + s.sine * std::sin(z);
+    const double hyperbolic = s.ep * Exp(data.beta * (centre - 1.0)) + s.em * Exp(-z);
+    const double circular = s.cosine * Cos(z) + s.sine * Sin(z);
     return data.contactScale * (hyperbolic * hyperbolicAverage + circular * circularAverage);
 }
 

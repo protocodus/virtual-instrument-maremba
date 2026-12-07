@@ -1,9 +1,8 @@
 #pragma once
 
 #include "BarModes.h"
+#include "DspMath.h"
 #include "KalimbaModes.h"
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 
 namespace maremba {
@@ -44,8 +43,8 @@ struct MaterialLoss {
 static constexpr double kWoodHighLossLimit = 0.0022;
 
 inline double LossFactor(const MaterialLoss& loss, double hz) {
-    const double f = std::max(hz, 1.0);
-    const double high = std::min(loss.eta2 * (f * 1.0e-3) * (f * 1.0e-3), kWoodHighLossLimit);
+    const double f = Max(hz, 1.0);
+    const double high = Min(loss.eta2 * (f * 1.0e-3) * (f * 1.0e-3), kWoodHighLossLimit);
     return loss.eta0 + high + loss.etaLow * (loss.fLow / f) * (loss.fLow / f);
 }
 
@@ -73,7 +72,7 @@ inline MaterialLoss GetMaterialLoss(EMarimbaModel model) {
 // spectra); the part above the steel's own loss leaves through the bridge,
 // each mode in proportion to its bridge motion.
 inline double TineFundamentalLossFactor(double hz) {
-    const double k = std::max(hz, 20.0) * 1.0e-3;
+    const double k = Max(hz, 20.0) * 1.0e-3;
     const double low = 0.220 / k;
     return 0.0012 + 0.0022 * k * k + 0.0008 * low * low;
 }
@@ -105,14 +104,14 @@ inline const BarModeAnchor* BarAnchors(EMarimbaModel model, bool carved = true) 
 // linearly; held beyond the ends.
 inline BarKey InterpolateBarKey(const BarModeAnchor* anchors, double midi) {
     const double first = anchors[0].midi, last = anchors[kBarAnchors - 1].midi;
-    const double position = (std::clamp(midi, first, last) - first)
+    const double position = (Clamp(midi, first, last) - first)
         / (anchors[1].midi - anchors[0].midi);
-    const int lower = std::clamp(static_cast<int>(std::floor(position)), 0, kBarAnchors - 2);
-    const double t = std::clamp(position - lower, 0.0, 1.0);
+    const int lower = Clamp(static_cast<int>(Floor(position)), 0, kBarAnchors - 2);
+    const double t = Clamp(position - lower, 0.0, 1.0);
     const BarModeAnchor& a = anchors[lower];
     const BarModeAnchor& b = anchors[lower + 1];
     const auto mix = [t](double x, double y) { return x + t * (y - x); };
-    const auto blend = [t](double x, double y) { return x * std::pow(y / x, t); };
+    const auto blend = [t](double x, double y) { return x * Pow(y / x, t); };
     BarKey key{};
     for (int m = 0; m < kBarModes; ++m) {
         key.ratio[m] = blend(a.ratio[m], b.ratio[m]);
@@ -139,11 +138,11 @@ inline BarKey InterpolateBarKey(const BarModeAnchor* anchors, double midi) {
 // mass, mode shapes and thickness linearly. The fundamental stays the note.
 inline BarKey GetBarKey(EMarimbaModel model, double midi, double carving = 1.0) {
     BarKey key = InterpolateBarKey(BarAnchors(model, true), midi);
-    const double c = std::clamp(carving, 0.0, 1.0);
+    const double c = Clamp(carving, 0.0, 1.0);
     if (!(c < 1.0)) return key;
     const BarKey blank = InterpolateBarKey(BarAnchors(model, false), midi);
     const auto mix = [c](double carved, double plain) { return plain + c * (carved - plain); };
-    const auto blend = [c](double carved, double plain) { return plain * std::pow(carved / plain, c); };
+    const auto blend = [c](double carved, double plain) { return plain * Pow(carved / plain, c); };
     for (int m = 0; m < kBarModes; ++m) {
         key.ratio[m] = blend(key.ratio[m], blank.ratio[m]);
         key.massFraction[m] = mix(key.massFraction[m], blank.massFraction[m]);
@@ -219,23 +218,23 @@ inline ResonatorProfile GetResonatorProfile(EMarimbaModel model) {
 // bank (98 mm bore at C2, 54 mm through C4-C#5, 48 mm from D5 to C7), a
 // power law in frequency either side of C4.
 inline double TubeRadius(const ResonatorProfile& r, double hz) {
-    const double ratio = 261.625565 / std::max(hz, 1.0);
-    return r.tubeRadiusM * std::pow(ratio, ratio > 1.0 ? 0.43 : 0.06);
+    const double ratio = 261.625565 / Max(hz, 1.0);
+    return r.tubeRadiusM * Pow(ratio, ratio > 1.0 ? 0.43 : 0.06);
 }
 
 inline double ResonatorQ(const ResonatorProfile& r, double hz) {
-    const double f = std::max(hz, 1.0);
+    const double f = Max(hz, 1.0);
     if (r.tubeRadiusM > 0.0) {
         // 1/Q = 1/Q_wall + 1/Q_rad: the viscothermal boundary layer,
         // Q_wall = a / (delta_v (1 + (gamma - 1) / sqrt(Pr))) = 310 a sqrt(f),
         // and an unflanged open end, Q_rad = pi / (ka)^2. Soares, Debut &
         // Antunes (2023) measured 0.8 of this on their tube (Q 68 at 174 Hz).
         const double a = TubeRadius(r, f);
-        const double wall = 310.0 * a * std::sqrt(f);
+        const double wall = 310.0 * a * FastSqrt(f);
         const double ka = 2.0 * 3.141592653589793 * f / 343.0 * a;
         return 0.8 / (1.0 / wall + ka * ka / 3.141592653589793);
     }
-    return r.qAtC4 * std::pow(261.625565 / f, r.qSlope) / (1.0 + (f / r.qCornerHz) * (f / r.qCornerHz));
+    return r.qAtC4 * Pow(261.625565 / f, r.qSlope) / (1.0 + (f / r.qCornerHz) * (f / r.qCornerHz));
 }
 
 // A tube under its bar. ResonatorQ is the free tube (Soares et al. measured
@@ -260,12 +259,12 @@ inline double InSituResonatorQ(const ResonatorProfile& r, double hz) {
 inline double ResonatorTuningCents(const ResonatorProfile& r, int noteNumber) {
     const double note = static_cast<double>(noteNumber);
     if (note < 72.0) {
-        const double t = std::clamp((note - 36.0) / 24.0, 0.0, 1.0);
+        const double t = Clamp((note - 36.0) / 24.0, 0.0, 1.0);
         return r.tuneBassCents + (r.tuneLowCents - r.tuneBassCents) * t;
     }
-    double t = std::clamp((note - 72.0) / 24.0, 0.0, 1.0);
+    double t = Clamp((note - 72.0) / 24.0, 0.0, 1.0);
     t = t * t * (3.0 - 2.0 * t);
-    return r.tuneLowCents + (r.tuneHighCents - r.tuneLowCents) * std::pow(t, 1.5);
+    return r.tuneLowCents + (r.tuneHighCents - r.tuneLowCents) * Pow(t, 1.5);
 }
 
 // ---------------------------------------------------------------------------
@@ -295,7 +294,7 @@ struct MalletSpec {
 };
 
 inline MalletSpec GetMalletSpec(int type) {
-    switch (std::clamp(type, 0, 3)) {
+    switch (Clamp(type, 0, 3)) {
         case 0:  return {0.030, 2.091e10, 2.8, 1.0e-3, 5.5e7, 1.5, 0.60, 0.050, 0.020, 0.02};
         case 2:  return {0.026, 5.477e7, 1.5, 0.0, 0.0, 1.5, 0.25, 0.030, 0.0, 0.25};
         case 3:  return {0.024, 1.027e9, 1.5, 0.0, 0.0, 1.5, 0.08, 0.012, 0.0, 0.70};
@@ -332,7 +331,7 @@ struct ThumbSpec {
 };
 
 inline ThumbSpec GetThumbSpec(int type) {
-    switch (std::clamp(type, 0, 3)) {
+    switch (Clamp(type, 0, 3)) {
         case 0:  return {1.6e-3, 1.6, 3.1, 0.004, 0.0};
         case 2:  return {0.12e-3, 3.0, 3.0, 0.015, 0.45};
         case 3:  return {0.07e-3, 4.0, 3.0, 0.025, 0.80};

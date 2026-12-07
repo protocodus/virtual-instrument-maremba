@@ -4,23 +4,28 @@ from pathlib import Path
 import shutil
 
 
-MINIMUM = Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/SlidingMinimum.h")
-SIMD_HEADERS = (
-    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Math/Simd.h"),
+SHARED_DSP_HEADERS = (
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/SlidingMinimum.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/OutputStage.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Control/Smoother.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Filters/Biquad.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Filters/OnePole.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Filters/Thiran.h"),
     Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Math/Builtins.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Math/Complex.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Math/FastMath.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Math/Simd.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Modal/ModalBank.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Spectral/Fft.h"),
 )
 
 
 def dsp_files(directory):
     paths = sorted(p for p in directory.iterdir() if p.is_file() and p.suffix in (".cpp", ".h"))
-    headroom = directory / "OutputHeadroom.h"
-    if headroom.is_file():
-        text = headroom.read_text()
-        if MINIMUM.as_posix() in text or "ProtocodusDSP/Dynamics/SlidingMinimum.h" in text:
-            paths.append(directory / MINIMUM)
-    simd = directory / "SimdLanes.h"
-    if simd.is_file() and "ProtocodusDSP/Math/Simd.h" in simd.read_text():
-        paths.extend(directory / header for header in SIMD_HEADERS)
+    for header in SHARED_DSP_HEADERS:
+        candidate = directory / header
+        if candidate.is_file():
+            paths.append(candidate)
     return paths
 
 

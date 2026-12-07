@@ -7,7 +7,7 @@
 // full scale or match each other's peaks. Changing Model while a note rings
 // moves the calibration smoothly (Docs/research/output-level.md).
 #include "MarembaEngine.h"
-#include "OutputHeadroom.h"
+#include "MainCalibration.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -198,7 +198,7 @@ void independenceContracts() {
 // intentionally dense full-velocity chord must still be contained
 // by each stem's independent protection, even if it engages that protection.
 void calibrationContracts() {
-    const double ceiling = 20.0 * std::log10(static_cast<double>(OutputHeadroom::kCeiling)); // -0.54 dBFS
+    const double ceiling = 20.0 * std::log10(static_cast<double>(kDirectOutputCeiling)); // -0.54 dBFS
     for (int model = 0; model < 4; ++model) {
         context = "calibration model=" + std::to_string(model);
         const EngineParameters p = defaultPatch(model);

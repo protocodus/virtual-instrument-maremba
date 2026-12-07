@@ -126,7 +126,7 @@ void SlotReusePreservesFlight() {
     double oldWaveEnergy = 0;
     std::array<float, 160> recordingGains{};
     const float oldRecordingGain = MarembaEngineTestAccess::MainModelGain(*reference);
-    const int outputDelay = OutputHeadroom::LatencyFrames(48000);
+    const int outputDelay = protocodus::OutputStage<7>::DelayFor(48000);
     for (int i = 0; i < 160; ++i) {
         float actualL, actualR, expectedL, expectedR;
         changed->RenderBatch(&actualL, &actualR, nullptr, nullptr, nullptr, nullptr, nullptr, 1);
