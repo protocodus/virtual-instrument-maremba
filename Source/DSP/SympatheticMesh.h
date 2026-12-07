@@ -213,7 +213,7 @@ private:
     // The receiver's recurrence, written once for one receiver and for two.
     template<class Value>
     static Value Resonate(Value c, Value y1, Value s, Value y2, Value b, Value drive) {
-        return c * y1 - s * y2 + b * drive;
+        return MulAdd(MulSub(c * y1, s, y2), b, drive);
     }
 
     template<bool Tine, bool AllPresent, bool Read>

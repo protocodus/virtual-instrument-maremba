@@ -128,4 +128,6 @@ private:
     bool fLoaded = false;
 };
 
+static_assert(alignof(MarembaPlayer) <= 8, "MarembaPlayer must fit 8-byte Rack heap alignment");
+
 } // namespace maremba

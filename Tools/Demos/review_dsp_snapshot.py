@@ -5,6 +5,10 @@ import shutil
 
 
 MINIMUM = Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/SlidingMinimum.h")
+SIMD_HEADERS = (
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Math/Simd.h"),
+    Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Math/Builtins.h"),
+)
 
 
 def dsp_files(directory):
@@ -14,6 +18,9 @@ def dsp_files(directory):
         text = headroom.read_text()
         if MINIMUM.as_posix() in text or "ProtocodusDSP/Dynamics/SlidingMinimum.h" in text:
             paths.append(directory / MINIMUM)
+    simd = directory / "SimdLanes.h"
+    if simd.is_file() and "ProtocodusDSP/Math/Simd.h" in simd.read_text():
+        paths.extend(directory / header for header in SIMD_HEADERS)
     return paths
 
 

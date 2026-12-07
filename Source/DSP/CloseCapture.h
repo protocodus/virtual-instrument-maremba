@@ -367,16 +367,16 @@ private:
             // the loop below.
             const float* const twiddleRe = mStageTwiddle.re.data() + 1;
             const float* const twiddleIm = (Inverse ? mInverseTwiddleIm.data() : mStageTwiddle.im.data()) + 1;
-            const Float4 rotateRe{twiddleRe[0], twiddleRe[1], twiddleRe[0], twiddleRe[1]};
-            const Float4 rotateIm{twiddleIm[0], twiddleIm[1], twiddleIm[0], twiddleIm[1]};
+            const Float4 rotateRe = Float4::Of(twiddleRe[0], twiddleRe[1], twiddleRe[0], twiddleRe[1]);
+            const Float4 rotateIm = Float4::Of(twiddleIm[0], twiddleIm[1], twiddleIm[0], twiddleIm[1]);
             float* const re = data.re.data();
             float* const im = data.im.data();
             for (int first = 0; first < Size; first += 8) {
                 const Float4 re0 = LoadFloat4(re+first), re1 = LoadFloat4(re+first+4);
                 const Float4 im0 = LoadFloat4(im+first), im1 = LoadFloat4(im+first+4);
                 const Float4 valueRe = HighPairs(re0, re1), valueIm = HighPairs(im0, im1);
-                const Float4 oddRe = valueRe*rotateRe-valueIm*rotateIm;
-                const Float4 oddIm = valueRe*rotateIm+valueIm*rotateRe;
+                const Float4 oddRe = MulAdd(-(valueIm * rotateIm), valueRe, rotateRe);
+                const Float4 oddIm = MulAdd(valueIm * rotateRe, valueRe, rotateIm);
                 const Float4 evenRe = LowPairs(re0, re1), evenIm = LowPairs(im0, im1);
                 const Float4 lowRe = evenRe+oddRe, lowIm = evenIm+oddIm;
                 const Float4 highRe = evenRe-oddRe, highIm = evenIm-oddIm;
@@ -400,12 +400,12 @@ private:
                 for (int j = 0; j < half; j += 4) {
                     const Float4 valueRe = LoadFloat4(re+j+half), valueIm = LoadFloat4(im+j+half);
                     const Float4 rotateRe = LoadFloat4(twiddleRe+j), rotateIm = LoadFloat4(twiddleIm+j);
-                    const Float4 oddRe = valueRe*rotateRe-valueIm*rotateIm;
+                    const Float4 oddRe = MulAdd(-(valueIm * rotateIm), valueRe, rotateRe);
                     const Float4 evenRe = LoadFloat4(re+j);
                     if constexpr (Inverse) {
                         StoreFloat4(re+j+half, evenRe-oddRe);
                     } else {
-                        const Float4 oddIm = valueRe*rotateIm+valueIm*rotateRe;
+                        const Float4 oddIm = MulAdd(valueIm * rotateRe, valueRe, rotateIm);
                         const Float4 evenIm = LoadFloat4(im+j);
                         StoreFloat4(re+j, evenRe+oddRe);
                         StoreFloat4(im+j, evenIm+oddIm);
@@ -422,8 +422,8 @@ private:
                         const int low = first+j, high = first+j+half;
                         const Float4 valueRe = LoadFloat4(re+high), valueIm = LoadFloat4(im+high);
                         const Float4 rotateRe = LoadFloat4(twiddleRe+j), rotateIm = LoadFloat4(twiddleIm+j);
-                        const Float4 oddRe = valueRe*rotateRe-valueIm*rotateIm;
-                        const Float4 oddIm = valueRe*rotateIm+valueIm*rotateRe;
+                        const Float4 oddRe = MulAdd(-(valueIm * rotateIm), valueRe, rotateRe);
+                        const Float4 oddIm = MulAdd(valueIm * rotateRe, valueRe, rotateIm);
                         const Float4 evenRe = LoadFloat4(re+low), evenIm = LoadFloat4(im+low);
                         StoreFloat4(re+low, evenRe+oddRe);
                         StoreFloat4(im+low, evenIm+oddIm);
@@ -602,7 +602,7 @@ private:
 #if MAREMBA_SIMD
                     if constexpr (Lanes) for (; i + 4 <= end; i += 4) {
                         Float4 sum = LoadFloat4(value.data() + i);
-                        for (int tap = 0; tap < 8; ++tap) sum += LoadFloat4(x + i - tap) * taps[tap];
+                        for (int tap = 0; tap < 8; ++tap) sum = MulAdd(sum, LoadFloat4(x + i - tap), taps[tap]);
                         StoreFloat4(value.data() + i, sum);
                     }
 #endif
@@ -652,8 +652,8 @@ private:
         if constexpr (Lanes) for (; i + 4 <= count; i += 4) {
             const Float4 xr = LoadFloat4(xRe+i), xi = LoadFloat4(xIm+i);
             const Float4 hr = LoadFloat4(hRe+i), hi = LoadFloat4(hIm+i);
-            StoreFloat4(sumRe+i, LoadFloat4(sumRe+i) + (xr*hr-xi*hi));
-            StoreFloat4(sumIm+i, LoadFloat4(sumIm+i) + (xr*hi+xi*hr));
+            StoreFloat4(sumRe+i, LoadFloat4(sumRe+i) + MulAdd(-(xi * hi), xr, hr));
+            StoreFloat4(sumIm+i, LoadFloat4(sumIm+i) + MulAdd(xi * hr, xr, hi));
         }
 #endif
         for (; i < count; ++i) {

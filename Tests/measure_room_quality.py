@@ -242,7 +242,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     probe = ROOT/"Tests/room_quality_probe.cpp"
     command = [os.environ.get("CXX", "clang++"), "-std=c++17", "-O3", "-Wall", "-Wextra", "-Werror",
-               "-I"+str(source), str(probe), "-o", str(output/"room-quality-probe")]
+               "-I"+str(source), "-I"+str(ROOT/"External/ProtocodusDSP/Source"),
+               str(probe), "-o", str(output/"room-quality-probe")]
     metadata = {"source_dsp": str(source), "source_hashes": {str(p.relative_to(source)): digest(p) for p in sorted(source.rglob("*.h"))},
                 "runner_sha256": digest(Path(__file__)), "probe_sha256": digest(probe), "compile_command": command,
                 "temporal_helper_sha256": digest(ROOT/"Tests/room_temporal_quality.py"),

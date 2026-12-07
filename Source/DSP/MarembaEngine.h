@@ -292,4 +292,12 @@ private:
     float mSubBufPiezo[kMaxOversample] = {};
 };
 
+static_assert(alignof(MarembaEngine) <= 8, "MarembaEngine must fit 8-byte Rack heap alignment");
+static_assert(alignof(MarembaVoice) <= 8, "MarembaVoice must fit 8-byte Rack heap alignment");
+static_assert(alignof(CaptureScene) <= 8, "CaptureScene must fit 8-byte Rack heap alignment");
+static_assert(alignof(CloseCapture) <= 8, "CloseCapture must fit 8-byte Rack heap alignment");
+static_assert(alignof(RoomCapture) <= 8, "RoomCapture must fit 8-byte Rack heap alignment");
+static_assert(alignof(SympatheticMesh) <= 8, "SympatheticMesh must fit 8-byte Rack heap alignment");
+static_assert(alignof(OutputHeadroom) <= 8, "OutputHeadroom must fit 8-byte Rack heap alignment");
+
 } // namespace maremba

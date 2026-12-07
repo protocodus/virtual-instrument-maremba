@@ -465,7 +465,7 @@ private:
             for (; k + 4 <= frames; k += 4) {
                 const Float4 now = LoadFloat4(h + k), before = LoadFloat4(h + k - 1);
                 Float4 sum = LoadFloat4(out + k);
-                sum += (now + fractions * (before - now)) * gains;
+                sum = MulAdd(sum, MulAdd(now, fractions, before - now), gains);
                 StoreFloat4(out + k, sum);
             }
         }
