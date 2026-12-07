@@ -47,8 +47,11 @@ def main():
     for version, root in roots.items():
         renderer = root / "Tools/Demos/Showcase/render_showcase.cpp"
         sources = sorted(dsp_dir(root).glob("*.cpp"))
+        protocodus_include = root / "External/ProtocodusDSP/Source"
         subprocess.run(["clang++", "-std=c++17", "-O3", "-Wall", "-Wextra", "-Werror",
-                        "-I", str(dsp_dir(root).parent), str(renderer), *map(str, sources),
+                        "-I", str(dsp_dir(root).parent),
+                        *(["-I", str(protocodus_include)] if protocodus_include.is_dir() else []),
+                        str(renderer), *map(str, sources),
                         "-o", str(out / version)], check=True)
         tracked = {p for p in dsp_dir(root).iterdir() if p.is_file()}
         tracked.update(dsp_files(dsp_dir(root)))

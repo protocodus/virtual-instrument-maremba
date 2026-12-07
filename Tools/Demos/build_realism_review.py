@@ -60,8 +60,11 @@ def build_stage(stage, source, output, renderer):
     raw = output / "raw" / stage
     raw.mkdir(parents=True, exist_ok=True)
     binary = output / f"renderer-{stage}"
+    protocodus_include = (frozen / "../../External/ProtocodusDSP/Source").resolve()
     command = ["clang++", "-std=c++17", "-O3", "-Wall", "-Wextra", "-Werror",
-               "-I", str(frozen), str(renderer),
+               "-I", str(frozen),
+               *(["-I", str(protocodus_include)] if protocodus_include.is_dir() else []),
+               str(renderer),
                *[str(frozen / name) for name in before if name.endswith(".cpp")],
                "-o", str(binary)]
     build = subprocess.run(command, capture_output=True, text=True)

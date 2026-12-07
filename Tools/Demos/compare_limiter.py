@@ -71,7 +71,10 @@ def baseline_source():
 
 
 def build(source, binary):
-    command = ["clang++", *FLAGS, "-I", str(dsp_dir(source)), str(HARNESS),
+    protocodus_include = source / "External/ProtocodusDSP/Source"
+    command = ["clang++", *FLAGS, "-I", str(dsp_dir(source)),
+               *(["-I", str(protocodus_include)] if protocodus_include.is_dir() else []),
+               str(HARNESS),
                *map(str, sorted(dsp_dir(source).glob("*.cpp"))), "-o", str(binary)]
     subprocess.run(command, check=True)
 

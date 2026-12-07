@@ -245,7 +245,7 @@ def main():
     source_digest = hashlib.sha256(json.dumps(before, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     (output / ".build").mkdir(exist_ok=True)
     binary = output / ".build" / "render_showcase"
-    compile_args = ["clang++", "-std=c++17", "-O3", "-I", PROJECT / "Source", HERE / "render_showcase.cpp", *sorted(PROJECT.glob("Source/DSP/*.cpp")), "-o", binary]
+    compile_args = ["clang++", "-std=c++17", "-O3", "-I", PROJECT / "Source", "-I", PROJECT / "External/ProtocodusDSP/Source", HERE / "render_showcase.cpp", *sorted(PROJECT.glob("Source/DSP/*.cpp")), "-o", binary]
     compilation = run(compile_args, text=True)
     compile_log = output / ".build" / "compile.txt"
     compile_log.write_text(compilation.stdout + compilation.stderr)

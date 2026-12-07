@@ -104,7 +104,9 @@ def main():
         raise SystemExit(f"Compiler not found: {args.compiler}")
     executable = output / "process"
     compile_command = [compiler, "-std=c++17", "-O3", "-Wall", "-Wextra", "-Werror",
-                       "-I", str(snapshot / "Source/DSP"), str(snapshot / "Tests/OutputHeadroomReconstructionProbe.cpp"),
+                       "-I", str(snapshot / "Source/DSP"),
+                       "-I", str(snapshot / "External/ProtocodusDSP/Source"),
+                       str(snapshot / "Tests/OutputHeadroomReconstructionProbe.cpp"),
                        "-o", str(executable)]
     subprocess.run(compile_command, check=True)
     cases, waves = signals()

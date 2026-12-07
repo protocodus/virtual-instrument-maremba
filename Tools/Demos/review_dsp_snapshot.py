@@ -10,8 +10,10 @@ MINIMUM = Path("../../External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/Slidi
 def dsp_files(directory):
     paths = sorted(p for p in directory.iterdir() if p.is_file() and p.suffix in (".cpp", ".h"))
     headroom = directory / "OutputHeadroom.h"
-    if headroom.is_file() and MINIMUM.as_posix() in headroom.read_text():
-        paths.append(directory / MINIMUM)
+    if headroom.is_file():
+        text = headroom.read_text()
+        if MINIMUM.as_posix() in text or "ProtocodusDSP/Dynamics/SlidingMinimum.h" in text:
+            paths.append(directory / MINIMUM)
     return paths
 
 

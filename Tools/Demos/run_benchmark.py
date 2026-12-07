@@ -389,6 +389,7 @@ def compile_renderer():
     deps = [BASE_DIR / "maremba_renderer.cpp", *dsp_inputs()]
     if not RENDERER_BIN.exists() or RENDERER_BIN.stat().st_mtime < max(p.stat().st_mtime for p in deps):
         subprocess.run(["clang++", "-std=c++17", "-O3", "-I", str(DSP_DIR.parent),
+                        "-I", str(PROJECT_DIR / "External" / "ProtocodusDSP" / "Source"),
                         *(str(p) for p in sources), str(BASE_DIR / "maremba_renderer.cpp"),
                         "-o", str(RENDERER_BIN)], check=True)
 

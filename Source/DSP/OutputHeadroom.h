@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include "../../External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/SlidingMinimum.h"
+#include "ProtocodusDSP/Dynamics/SlidingMinimum.h"
 #include "DspMath.h"
 #include "OutputPeakKernel.h"
 

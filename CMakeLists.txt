@@ -66,6 +66,8 @@ endif()
 
 include(CTest)
 
+add_subdirectory(External/ProtocodusDSP)
+
 set(MAREMBA_DSP_SOURCES
     Source/DSP/MarembaEngine.cpp
     Source/DSP/MarembaVoice.cpp)
@@ -78,6 +80,7 @@ add_library(MarembaDSP STATIC ${MAREMBA_DSP_SOURCES})
 set(MAREMBA_DSP_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP" "${CMAKE_CURRENT_SOURCE_DIR}/Source")
 target_include_directories(MarembaDSP PRIVATE ${MAREMBA_DSP_INCLUDES})
 target_include_directories(MarembaDSP SYSTEM INTERFACE ${MAREMBA_DSP_INCLUDES})
+target_link_libraries(MarembaDSP PUBLIC Protocodus::DSP)
 # C++17, as the Rack Extension compiles it, so the tests check the shipped engine.
 set_target_properties(MarembaDSP PROPERTIES
     CXX_STANDARD 17
@@ -93,6 +96,7 @@ endif()
 # target proves that here rather than only in the Rack repository.
 if(NOT MSVC)
     add_library(MarembaDSPCxx17 OBJECT ${MAREMBA_DSP_SOURCES})
+    target_link_libraries(MarembaDSPCxx17 PRIVATE Protocodus::DSP)
     set_target_properties(MarembaDSPCxx17 PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
@@ -232,6 +236,7 @@ if(MAREMBA_BUILD_FUZZER)
     # Coverage-guided input fuzzing of the public DSP API (Tests/DspFuzz.cpp).
     # It compiles the engine itself so the engine carries the coverage guides.
     add_executable(MarembaDspFuzz Tests/DspFuzz.cpp ${MAREMBA_DSP_SOURCES})
+    target_link_libraries(MarembaDspFuzz PRIVATE Protocodus::DSP)
     target_include_directories(MarembaDspFuzz PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP" "${CMAKE_CURRENT_SOURCE_DIR}/Source")
     set_target_properties(MarembaDspFuzz PROPERTIES CXX_STANDARD 17)
