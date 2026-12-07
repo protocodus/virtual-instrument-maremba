@@ -219,14 +219,8 @@ public:
             auto& mode = mModes[k];
             const double w = kTwoPiD * std::min(hz, 0.45 * mRate) / mRate;
             const double r = std::exp(-kPiD * hz / (q * mRate));
-            if (mode.r > 0.0 && mode.w > 1.0e-12) {
-                const auto reexpress = [&](double y1, double& y2) {
-                    const double quadrature = (mode.r * y2 - y1 * std::cos(mode.w)) / std::sin(mode.w);
-                    y2 = (y1 * std::cos(w) + quadrature * std::sin(w)) / r;
-                };
-                reexpress(mode.y1, mode.y2);
-                reexpress(mode.z1, mode.z2);
-            }
+            protocodus::dsp::modal::RetuneDirectResonatorState(mode.y1, mode.y2, mode.r, mode.w, r, w);
+            protocodus::dsp::modal::RetuneDirectResonatorState(mode.z1, mode.z2, mode.r, mode.w, r, w);
             mode.r = r;
             mode.w = w;
             mode.c = 2.0 * r * std::cos(w);

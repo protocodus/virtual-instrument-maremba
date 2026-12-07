@@ -1,8 +1,9 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Math/Builtins.h"
+#include "ProtocodusDSP/Oversampling/PolyphaseHalfband.h"
 #include <cstdint>
-#include <cmath>
 
 namespace maremba {
 
@@ -11,7 +12,11 @@ namespace maremba {
 // subnormal values.
 constexpr float kDecimatorTinyState = 1.0e-20f;
 
-// 2nd-order allpass section for half-band polyphase decomposition
+// Kept as a compact 28-byte float-coefficient allpass rather than instantiating
+// ProtocodusDSP::PolyphaseHalfband2x<float, 1, 1> (72 bytes with unused upsample
+// branches and double coefficients) so the 2,060 scene decimators retain exact
+// stage ordering, float-native inner-loop arithmetic, and direct HasNoSubnormalState()
+// inspection of x1/y1/mZ1 via protocodus::dsp::math::IsSubnormal.
 struct HalfbandAllpass {
     float a = 0.0f;
     float x1 = 0.0f;
@@ -35,17 +40,19 @@ struct HalfbandAllpass {
     }
 
     inline bool HasNoSubnormalState() const {
-        return std::fpclassify(x1) != FP_SUBNORMAL && std::fpclassify(y1) != FP_SUBNORMAL;
+        return !protocodus::dsp::math::IsSubnormal(x1)
+            && !protocodus::dsp::math::IsSubnormal(y1);
     }
 };
 
-// 2x Decimator using a 2-path polyphase allpass structure
+// 2x Decimator using a 2-path polyphase allpass structure with the shared
+// Fast2Halfband2x coefficients.
 class HalfbandDecimator2x {
 public:
     HalfbandDecimator2x() {
-        // High-attenuation coefficients for halfband polyphase
-        mAp0.a = 0.165728f;
-        mAp1.a = 0.590836f;
+        using SharedStage = protocodus::dsp::oversampling::Fast2Halfband2x<float>;
+        mAp0.a = static_cast<float>(SharedStage::kCoeffsA[0]);
+        mAp1.a = static_cast<float>(SharedStage::kCoeffsB[0]);
         Reset();
     }
 
@@ -62,7 +69,9 @@ public:
     }
 
     bool HasNoSubnormalState() const {
-        return mAp0.HasNoSubnormalState() && mAp1.HasNoSubnormalState() && std::fpclassify(mZ1) != FP_SUBNORMAL;
+        return mAp0.HasNoSubnormalState()
+            && mAp1.HasNoSubnormalState()
+            && !protocodus::dsp::math::IsSubnormal(mZ1);
     }
 
     // Input: two consecutive samples at 2*Fs (s0, s1). Output: one sample at Fs.

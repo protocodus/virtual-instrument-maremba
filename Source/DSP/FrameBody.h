@@ -61,10 +61,7 @@ public:
             const double r = std::exp(-kPiD * frequency / (q * fs));
             // Preserve amplitude/phase across a live instrument change.
             // Reusing the old delayed state with a new frequency can pump it.
-            if (mode.r > 0.0 && mode.w > 1.0e-12) {
-                const double quadrature = (mode.r * mode.y2 - mode.y1 * std::cos(mode.w)) / std::sin(mode.w);
-                mode.y2 = (mode.y1 * std::cos(w) + quadrature * std::sin(w)) / r;
-            }
+            protocodus::dsp::modal::RetuneDirectResonatorState(mode.y1, mode.y2, mode.r, mode.w, r, w);
             mode.r = r;
             mode.w = w;
             mode.c = 2.0 * r * std::cos(w);

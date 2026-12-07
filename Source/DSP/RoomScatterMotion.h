@@ -1,8 +1,7 @@
 #pragma once
 
+#include "ProtocodusDSP/Math/Builtins.h"
 #include <array>
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 
 namespace maremba {
@@ -12,6 +11,10 @@ namespace maremba {
 // Each disjoint pair joins different three-line groups in FeedbackNetwork.
 // Apply BEFORE injecting the current input into that network: its output
 // subtraction relies on the existing, fixed injection vector.
+//
+// Kept in single-precision float rather than ProtocodusDSP::reverbs::CayleyScatter<6>
+// (which runs entirely in double, doubling Coefficients to 96 bytes and adding
+// 12 float->double->float conversions per sample per FDN tail in FeedbackNetwork).
 class RoomScatterMotion {
 public:
     static constexpr int kPairs = 6;
@@ -34,8 +37,8 @@ public:
     // Configuration/reset are deterministic and allocation-free. Seconds,
     // not callbacks or oversampling factors, determine the motion rate.
     void Configure(double sampleRate, std::uint32_t seed) {
-        const double rate = std::isfinite(sampleRate)
-            ? std::clamp(sampleRate, 8000.0, 1536000.0) : 48000.0;
+        const double rate = protocodus::dsp::math::IsFinite(sampleRate)
+            ? protocodus::dsp::math::Clamp(sampleRate, 8000.0, 1536000.0) : 48000.0;
         mStepSeconds = 1.0 / rate;
         mSeed = seed;
         Reset();

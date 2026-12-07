@@ -32,6 +32,12 @@ shipping engine.
 
 ## Version history
 
+### 1.6.6 — 2026-12-07 — Shared math and retuning helpers
+
+Shared elementary, rate-scaling and complex helpers replace duplicated DSP math
+routines. The sound, CPU budget, headroom ceiling and latency are unchanged,
+with sub-LSB (~1e-7) numerical differences.
+
 ### 1.6.5 — 2026-11-10 — The same sound for less CPU, most of it in Reason
 
 Reason's toolchain does not vectorize loops by itself, so the Close and Room

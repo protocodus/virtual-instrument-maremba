@@ -80,11 +80,9 @@ public:
             const double q = 1.0 / std::max(eta, 1.0e-4);
             const double r = std::exp(-kPiD * f / (q * mSampleRate));
             const double w = std::min(kTwoPiD * f / mSampleRate, 0.98 * kPiD);
-            const double sinOld = std::sin(mW[i]);
-            if (mS[i] > 0.0 && sinOld > 1.0e-12) {
-                const double rOld = std::sqrt(mS[i]);
-                const double aSinPhi = (rOld * mY2[i] - mY1[i] * std::cos(mW[i])) / sinOld;
-                mY2[i] = (mY1[i] * std::cos(w) + aSinPhi * std::sin(w)) / r;
+            if (mS[i] > 0.0) {
+                protocodus::dsp::modal::RetuneDirectResonatorState(
+                    mY1[i], mY2[i], FastSqrt(mS[i]), mW[i], r, w);
             }
             mW[i] = w;
             mC[i] = 2.0 * r * std::cos(w);

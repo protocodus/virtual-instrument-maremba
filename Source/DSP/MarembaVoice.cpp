@@ -6,9 +6,9 @@
 #include "ModalExcitation.h"
 #include "ContactExcitation.h"
 #include "KalimbaBody.h"
+#include "ProtocodusDSP/Math/Complex.h"
 #include <algorithm>
 #include <cmath>
-#include <complex>
 #include <initializer_list>
 
 namespace maremba {
@@ -331,13 +331,7 @@ void MarembaVoice::ReconfigureMode(ModeState& mode, double radius, double omega)
     const double rOld = mode.r;
     mode.r = radius;
     SetModeCoefficients(mode, omega);
-    const double r = mode.r;
-    const double sinOld = std::sin(wOld);
-    if (!(r > 0.0) || sinOld < 1.0e-12 || !(rOld > 0.0)) return;
-    const double cosOld = std::cos(wOld);
-    const double cosNew = std::cos(mode.w);
-    const double k = std::sin(mode.w) / sinOld;
-    mode.y2 = (mode.y1 * cosNew + (rOld * mode.y2 - mode.y1 * cosOld) * k) / r;
+    protocodus::dsp::modal::RetuneDirectResonatorState(mode.y1, mode.y2, rOld, wOld, mode.r, mode.w);
 }
 
 // Cord/felt loading on bars and retaining-bar loading on tines. This is a
@@ -527,7 +521,7 @@ void MarembaVoice::TuneOnResonator() {
     ModeState& bar = mModes[0];
     if (mTine || mNumModes == 0 || mNumCavityModes == 0 || mCavityBarIndex[0][0] != 0
         || !(mCavityRate[0] > 0.0) || !(bar.r > 0.0 && bar.r < 1.0) || !(mTube.r > 0.0 && mTube.r < 1.0)) return;
-    using Complex = std::complex<double>;
+    using Complex = protocodus::dsp::math::Complex;
     const double fs = mSampleRate;
     const double target = bar.omega * fs;
     const Complex tube(std::log(mTube.r) * fs, mTube.omega * fs);
@@ -536,7 +530,7 @@ void MarembaVoice::TuneOnResonator() {
     const auto modes = [&](double omegaBar, Complex lambda[2]) {
         const Complex lb(barLoss, omegaBar);
         const Complex half = 0.5 * (lb - tube);
-        const Complex root = std::sqrt(half * half - kappa * kappa);
+        const Complex root = protocodus::dsp::math::Sqrt(half * half - kappa * kappa);
         lambda[0] = 0.5 * (lb + tube) + root;
         lambda[1] = 0.5 * (lb + tube) - root;
     };
@@ -550,11 +544,11 @@ void MarembaVoice::TuneOnResonator() {
         constexpr int kSteps = 12;
         for (int step = 1; step <= kSteps; ++step) {
             const double k = kappa * step / kSteps;
-            const Complex root = std::sqrt(half2 - k * k);
+            const Complex root = protocodus::dsp::math::Sqrt(half2 - k * k);
             const Complex a = sum + root, b = sum - root;
-            mode = std::norm(a - mode) <= std::norm(b - mode) ? a : b;
+            mode = protocodus::dsp::math::Norm(a - mode) <= protocodus::dsp::math::Norm(b - mode) ? a : b;
         }
-        return mode.imag();
+        return mode.Imag();
     };
     // Secant on the bar's own frequency (the plain fixed-point step first).
     double omegaBar = target, error = barLike(omegaBar) - target;
@@ -588,25 +582,25 @@ void MarembaVoice::TuneOnResonator() {
         const Complex w[2] = {Complex(0.0, -1.0) * (lambda[0] - lb) / kappa,
                               Complex(0.0, -1.0) * (lambda[1] - lb) / kappa};
         const Complex split = w[1] - w[0];
-        if (!(std::abs(split) > 1.0e-12)) return bar;
+        if (!(protocodus::dsp::math::Abs(split) > 1.0e-12)) return bar;
         // Struck bar, air at rest: each mode's heard amplitude at the window
         // start and its growth over the window.
-        const Complex amplitude[2] = {w[1] / split * (readBar + readAir * w[0]) * std::exp(lambda[0] * kStart),
-                                      -w[0] / split * (readBar + readAir * w[1]) * std::exp(lambda[1] * kStart)};
-        const Complex growth[2] = {std::exp(lambda[0] * length), std::exp(lambda[1] * length)};
+        const Complex amplitude[2] = {w[1] / split * (readBar + readAir * w[0]) * protocodus::dsp::math::Exp(lambda[0] * kStart),
+                                      -w[0] / split * (readBar + readAir * w[1]) * protocodus::dsp::math::Exp(lambda[1] * kStart)};
+        const Complex growth[2] = {protocodus::dsp::math::Exp(lambda[0] * length), protocodus::dsp::math::Exp(lambda[1] * length)};
         // The Hann window's transform, 0.5/b - 0.25/(b + ih) - 0.25/(b - ih),
         // in one reciprocal: 0.5 h^2 / (b (b^2 + h^2)).
         const double halfHann2 = 0.5 * hann * hann;
         const auto power = [&](double omega) {
-            const Complex turn = std::polar(1.0, -omega * length);
+            const Complex turn = protocodus::dsp::math::Polar(1.0, -omega * length);
             Complex sum = 0.0;
             for (int k = 0; k < 2; ++k) {
                 const Complex base = lambda[k] - Complex(0.0, omega);
                 const Complex q = base * (base * base + hann * hann);
-                const double n = std::norm(q);
-                sum += amplitude[k] * (growth[k] * turn - 1.0) * Complex(halfHann2 * q.real() / n, -halfHann2 * q.imag() / n);
+                const double n = protocodus::dsp::math::Norm(q);
+                sum += amplitude[k] * (growth[k] * turn - 1.0) * Complex(halfHann2 * q.Real() / n, -halfHann2 * q.Imag() / n);
             }
-            return std::norm(sum);
+            return protocodus::dsp::math::Norm(sum);
         };
         double best = target, bestPower = -1.0;
         for (int i = -10; i <= 10; ++i) {

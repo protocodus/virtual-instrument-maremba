@@ -3,11 +3,11 @@
 #include "DspMath.h"
 #include "CaptureGeometry.h"
 #include "CloseHrtf.h"
+#include "ProtocodusDSP/Math/Complex.h"
 #include "SimdLanes.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <complex>
 #include <cstddef>
 #include <vector>
 
@@ -99,9 +99,9 @@ public:
         for (int half = 1; half < mFftSize; half *= 2)
             for (int j = 0; j < half; ++j) {
                 const Complex twiddle = mTwiddle[static_cast<std::size_t>(j*(mFftSize/2/half))];
-                mStageTwiddle.re[static_cast<std::size_t>(half-1+j)] = twiddle.real();
-                mStageTwiddle.im[static_cast<std::size_t>(half-1+j)] = twiddle.imag();
-                mInverseTwiddleIm[static_cast<std::size_t>(half-1+j)] = -twiddle.imag();
+                mStageTwiddle.re[static_cast<std::size_t>(half-1+j)] = static_cast<float>(twiddle.Real());
+                mStageTwiddle.im[static_cast<std::size_t>(half-1+j)] = static_cast<float>(twiddle.Imag());
+                mInverseTwiddleIm[static_cast<std::size_t>(half-1+j)] = -static_cast<float>(twiddle.Imag());
             }
         int bits = 0;
         for (int n = mFftSize; n > 1; n >>= 1) ++bits;
@@ -231,7 +231,7 @@ public:
     }
 
 private:
-    using Complex = std::complex<float>;
+    using Complex = protocodus::dsp::math::Complex;
     static constexpr double kPi = 3.14159265358979323846;
     struct Source {
         CapturePoint position{};
@@ -307,9 +307,9 @@ private:
             for (int j = 0; j < half; ++j) {
                 const Complex twiddle = mTwiddle[static_cast<std::size_t>(j*stride)];
                 const Complex value = data[static_cast<std::size_t>(first+j+half)];
-                const float imaginary = Inverse ? -twiddle.imag() : twiddle.imag();
-                const Complex odd{value.real()*twiddle.real()-value.imag()*imaginary,
-                                  value.real()*imaginary+value.imag()*twiddle.real()};
+                const double imaginary = Inverse ? -twiddle.Imag() : twiddle.Imag();
+                const Complex odd{value.Real()*twiddle.Real()-value.Imag()*imaginary,
+                                  value.Real()*imaginary+value.Imag()*twiddle.Real()};
                 const Complex even = data[static_cast<std::size_t>(first+j)];
                 data[static_cast<std::size_t>(first+j)] = even+odd;
                 data[static_cast<std::size_t>(first+j+half)] = even-odd;
@@ -567,8 +567,8 @@ private:
                 }
                 Fft(block, false);
                 for (int i = 0; i < mFftSize; ++i) {
-                    filter[part*2*mFftSize+i] = block[static_cast<std::size_t>(i)].real();
-                    filter[part*2*mFftSize+mFftSize+i] = block[static_cast<std::size_t>(i)].imag();
+                    filter[part*2*mFftSize+i] = static_cast<float>(block[static_cast<std::size_t>(i)].Real());
+                    filter[part*2*mFftSize+mFftSize+i] = static_cast<float>(block[static_cast<std::size_t>(i)].Imag());
                 }
             }
         }
