@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include <algorithm>
 #include <array>
 
@@ -63,7 +64,7 @@ public:
         const double outputR=kBufferOutputResistance+kLoadResistance;
         mOutput=HighPass(1./(outputR*kOutputCapacitance),2.*mRate,kLoadResistance/outputR);
         const double w=kTwoPiD*1000./mRate;
-        const double gain=FastSqrt(mMechanical.Power(w)*mVent.Power(w)*mInput.Power(w)*mOutput.Power(w));
+        const double gain=FastSqrt(Power(mMechanical,w)*Power(mVent,w)*Power(mInput,w)*Power(mOutput,w));
         mSensitivity=1./gain; // fixed capsule/buffer calibration at1kHz
         Reset();
     }
@@ -75,8 +76,8 @@ public:
         return static_cast<float>(y*mSensitivity);
     }
     void Reset(){mMechanical.Reset();mVent.Reset();mInput.Reset();mOutput.Reset();}
-    void FlushTiny(){mMechanical.Flush();mVent.Flush();mInput.Flush();mOutput.Flush();}
-    bool HasNoSubnormalState()const{return mMechanical.Normal()&&mVent.Normal()&&mInput.Normal()&&mOutput.Normal();}
+    void FlushTiny(){mMechanical.Flush();mVent.Flush(1.e-24);mInput.Flush(1.e-24);mOutput.Flush(1.e-24);}
+    bool HasNoSubnormalState()const{return mMechanical.Normal()&&!IsSubnormal(mVent.z1)&&!IsSubnormal(mInput.z1)&&!IsSubnormal(mOutput.z1);}
 private:
     struct Section {
         double b0=1.,b1=0.,b2=0.,a1=0.,a2=0.,s1=0.,s2=0.;
@@ -84,16 +85,24 @@ private:
         void Reset(){s1=s2=0.;}
         void Flush(){if(s1<1.e-24&&s1> -1.e-24)s1=0.;if(s2<1.e-24&&s2> -1.e-24)s2=0.;}
         bool Normal()const{return !IsSubnormal(s1)&&!IsSubnormal(s2);}
-        double Power(double w)const{
-            double c=1.0,s=0.0,c2=1.0,s2w=0.0;
-            SinCos(w,s,c);
-            SinCos(2*w,s2w,c2);
-            const double nr=b0+b1*c+b2*c2,ni=b1*s+b2*s2w,dr=1.+a1*c+a2*c2,di=a1*s+a2*s2w;
-            return (nr*nr+ni*ni)/(dr*dr+di*di);
-        }
     };
-    static Section HighPass(double pole,double k,double gain){const double b=gain*k/(k+pole);return {b,-b,0.,(pole-k)/(pole+k),0.};}
-    Section mMechanical{},mVent{},mInput{},mOutput{};
+    static double SectionPower(double b0,double b1,double b2,double a1,double a2,double w){
+        double c=1.0,s=0.0,c2=1.0,s2w=0.0;
+        SinCos(w,s,c);
+        SinCos(2*w,s2w,c2);
+        const double nr=b0+b1*c+b2*c2,ni=b1*s+b2*s2w,dr=1.+a1*c+a2*c2,di=a1*s+a2*s2w;
+        return (nr*nr+ni*ni)/(dr*dr+di*di);
+    }
+    static double Power(const Section& s,double w){return SectionPower(s.b0,s.b1,s.b2,s.a1,s.a2,w);}
+    static double Power(const protocodus::dsp::filters::OnePoleSection& s,double w){return SectionPower(s.b0,s.b1,0.,s.a1,0.,w);}
+    static protocodus::dsp::filters::OnePoleSection HighPass(double pole,double k,double gain){
+        const double b=gain*k/(k+pole);
+        protocodus::dsp::filters::OnePoleSection s;
+        s.SetCoefficients(b,-b,(pole-k)/(pole+k));
+        return s;
+    }
+    Section mMechanical{};
+    protocodus::dsp::filters::OnePoleSection mVent{},mInput{},mOutput{};
     double mRate=48000.,mSensitivity=1.;
 };
 } // namespace maremba

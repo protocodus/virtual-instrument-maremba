@@ -3,6 +3,7 @@
 #include "DspMath.h"
 #include "CaptureGeometry.h"
 #include "CloseHrtf.h"
+#include "HannSincDesign.h"
 #include "ProtocodusDSP/Math/Simd.h"
 #include "ProtocodusDSP/Spectral/Fft.h"
 #include <algorithm>
@@ -221,7 +222,6 @@ private:
     };
 
     static float Flush(float value) { return FastAbs(value) < 1e-30f ? 0.0f : value; }
-    static double Sinc(double x) { return FastAbs(x) < 1e-12 ? 1.0 : Sin(kPiD*x)/(kPiD*x); }
 
     bool ConfigureFlight(Source& source) {
         const double distance = CaptureDistance(source.position, CloseHeadCentre());
@@ -235,17 +235,7 @@ private:
             const double delay = (flight + (channel ? 0.5 : -0.5) * itd) * mRate
                                - mBlockSize - mResampleDelayFrames;
             if (!(delay >= 3.0 && delay < mFlightLimit - 5.0)) return false;
-            const int integer = static_cast<int>(Floor(delay));
-            const double fraction = delay - integer;
-            source.integerDelay[channel] = integer;
-            double sum = 0.0;
-            for (int tap = 0; tap < 8; ++tap) {
-                const double delta = tap - 3.0 - fraction;
-                const double window = 0.5 + 0.5 * Cos(kPiD * delta / 4.0);
-                source.fractional[channel][tap] = static_cast<float>(Sinc(delta) * window);
-                sum += source.fractional[channel][tap];
-            }
-            for (float& coefficient : source.fractional[channel]) coefficient = static_cast<float>(coefficient / sum);
+            source.integerDelay[channel] = DesignHannSincTaps<8>(delay, source.fractional[channel]);
             maxDelay = Max(maxDelay, delay);
         }
         source.rangeGain = static_cast<float>(kReferenceDistance / distance);

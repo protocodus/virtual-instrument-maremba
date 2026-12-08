@@ -10,7 +10,6 @@ namespace maremba {
 namespace dsp_math = protocodus::dsp::math;
 
 using dsp_math::Abs;
-inline int Abs(int x) noexcept { return x < 0 ? -x : x; }
 using dsp_math::Atan;
 using dsp_math::Atan2;
 using dsp_math::Ceil;

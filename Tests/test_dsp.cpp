@@ -2303,14 +2303,15 @@ void TestDirectOutMatchesMain()
               && Peak(r.ch[kMainR]) < .5 * maremba::kMainPeakCeiling,
               "direct/main alignment fixture is not safely below the output ceiling");
         double err = 0.0, lvl = 0.0;
-        // Main includes the documented 20 Hz DC blocker; the direct capture
+        // Main includes the documented Nyquist-normalized 20 Hz DC blocker; the direct capture
         // does not. Reconstruct that known transfer independently instead of
         // mistaking its legitimate low-frequency phase shift for a mismatch.
-        const double pole = static_cast<float>(std::exp(-2.0*M_PI*20.0/44100.0));
+        const double pole = std::exp(-2.0*M_PI*20.0/44100.0);
+        const double dcGain = 0.5*(1.0+pole);
         double previousIn = 0.0, previousOut = 0.0;
         for (size_t i = 0; i < r.size(); ++i) {
             const double close = r.ch[kCloseL][i] / kCloseStemTrim;
-            const double expected = close-previousIn+pole*previousOut;
+            const double expected = dcGain*(close-previousIn)+pole*previousOut;
             previousIn = close; previousOut = expected;
             const double d = r.ch[kMainL][i] / (mainCalibrationGain * volumeGain) - expected;
             err += d * d;
@@ -2563,10 +2564,11 @@ void TestWidthAndRoomImage()
     CHECK(maxDiff == 0.0, "width 0 with the room is not exactly mono: " << maxDiff);
 
     // Derive Main from the actual direct microphones, their published trims,
-    // independent M/S arithmetic and the documented 20 Hz DC blocker. Never
+    // independent M/S arithmetic and the documented Nyquist-normalized 20 Hz DC blocker. Never
     // call CaptureScene::Mix here: a narrowed image, widened Room or changed
     // mono component must fail even if its aggregate S/M ratio looks plausible.
-    const double pole = static_cast<float>(std::exp(-2.0*M_PI*20.0/44100.0));
+    const double pole = std::exp(-2.0*M_PI*20.0/44100.0);
+    const double dcGain = 0.5*(1.0+pole);
     const double volumeGain = maremba::MainVolumeGain(p.volume);
     const double mainGain = 1.202853 * .7 * maremba::kMainModelCalibration[static_cast<std::size_t>(p.model)] * volumeGain;
     auto checkTransfer = [&](const Render& r, float width) {
@@ -2586,7 +2588,7 @@ void TestWidthAndRoomImage()
                                    +(roomR-roomL)*std::min(width,1.0f));
             for (int channel = 0; channel < 2; ++channel) {
                 const double input = mid+(channel == kMainL ? -side : side);
-                const double dc = input-previousIn[channel]+pole*previousOut[channel];
+                const double dc = dcGain*(input-previousIn[channel])+pole*previousOut[channel];
                 previousIn[channel] = input; previousOut[channel] = dc;
                 const double expected = dc*mainGain;
                 const double difference = r.ch[channel][i]-expected;

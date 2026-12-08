@@ -169,12 +169,14 @@ void stateAndAutomation(double rate) {
     context = "state rate="+std::to_string(rate);
     AnalogPreamp p; p.SetSampleRate(rate); p.Reset();
     float previousOut = 0; double previousSaturation = 0, previousInput = 0;
-    const double dcPole = static_cast<float>(std::exp(-2*pi*20/rate));
+    // DcBlocker uses Nyquist-normalized double coefficients: y = 0.5*(1+r)*(x - x1) + r*y1.
+    const double dcPole = std::exp(-2*pi*20/rate);
+    const double dcGain = 0.5 * (1.0 + dcPole);
     const std::array<float,9> input = {.17f,-.13f,.08f,.19f,-.23f,.04f,0,0,.1f};
     for (size_t i = 0; i < input.size(); ++i) {
         const float drive = i < 3 ? .1f : i < 6 ? 1.f : .6f;
         float left,right; p.Process(input[i],0,drive,0,left,right);
-        const double recovered = left+previousSaturation-dcPole*previousOut;
+        const double recovered = (left-dcPole*previousOut)/dcGain+previousSaturation;
         const double expected = i < 3 ? AnalogPreamp::ApplyDrive(input[i],drive)
                                      : averageTarget(input[i],previousInput,drive);
         require(std::abs(recovered-expected) < 3e-6,

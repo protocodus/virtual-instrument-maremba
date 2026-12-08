@@ -32,6 +32,10 @@ shipping engine.
 
 ## Version history
 
+### 1.6.8 — 2026-12-08 — Nyquist-normalized Main DC blocker
+
+- **Main-bus DC blocker (`DcBlocker`):** replaced the unnormalized `float` 20 Hz DC blocker in `AnalogPreamp` with `ProtocodusDSP/Filters/OnePole.h::DcBlocker` (`double` state with Nyquist-normalized `0.5 * (1 + r)` gain and denormal flushing). Passband and Nyquist levels sit `-0.011 dB` lower at `48 kHz` (`-0.012 dB` at `44.1 kHz`, `-0.006 dB` at `96 kHz`), removing the slight `2 / (1 + r)` high-frequency gain above unity while keeping every factory RMS/peak anchor within calibration.
+
 ### 1.6.7 — 2026-12-07 — Shared output stage and Close FFT upgrade
 
 - **Output protection & latency (`OutputStage<7>`):** replaced `OutputHeadroom.h` / `OutputPeakKernel.h` with `ProtocodusDSP/Dynamics/OutputStage.h::OutputStage<7>` (`kTruePeakLimiter`: Main at `−1 dBFS`, Close L/R, Room L/R and Piezo at `0.94` / `−0.54 dBFS`). Look-ahead latency (`4 * int(rate / 2000)`) drops from `89` to `88` frames at `44.1 kHz` (`45 -> 44` at `22.05 kHz`, `177 -> 176` at `88.2 kHz`, `353 -> 352` at `176.4 kHz`) while remaining `96` frames at `48 kHz`. Overload limiting behavior changes slightly under heavy peaks due to float32 reduction tracking and strict per-channel `|sample| <= ceiling` clamping.

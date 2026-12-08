@@ -139,14 +139,16 @@ void MainDirectAlignment(double rate) {
         engine->SetParameters(p); engine->NoteOn(60, .12f);
         const double trim = model == 3 ? MarembaEngine::kKalimbaCloseStemTrim : MarembaEngine::kCloseStemTrim;
         const double gain = 1.202853 * .7 * kMainModelCalibration[model] * MainVolumeGain(p.volume);
-        const double pole = static_cast<float>(std::exp(-2 * 3.14159265358979323846 * 20 / rate));
+        // DcBlocker uses Nyquist-normalized double coefficients: y = 0.5*(1+r)*(x - x1) + r*y1.
+        const double pole = std::exp(-2 * 3.14159265358979323846 * 20 / rate);
+        const double dcGain = 0.5 * (1.0 + pole);
         double previousInput[2]{}, previousOutput[2]{}, energy = 0, error = 0;
         for (int frame = 0; frame < static_cast<int>(rate * .08); ++frame) {
             const auto output = RenderOne(*engine);
             for (int channel = 0; channel < 2; ++channel) {
                 Require(std::abs(output[channel]) < .1f, "alignment fixture reaches Main protection");
                 const double input = output[channel + 2] / trim;
-                const double filtered = input - previousInput[channel] + pole * previousOutput[channel];
+                const double filtered = dcGain * (input - previousInput[channel]) + pole * previousOutput[channel];
                 previousInput[channel] = input; previousOutput[channel] = filtered;
                 const double expected = filtered * gain, difference = output[channel] - expected;
                 energy += expected * expected; error += difference * difference;

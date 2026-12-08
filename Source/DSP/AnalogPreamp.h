@@ -1,6 +1,8 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Control/Smoother.h"
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include <initializer_list>
 
 namespace maremba {
@@ -13,8 +15,8 @@ public:
     }
 
     void Reset() {
-        mDcBlockInL = mDcBlockOutL = 0.0f;
-        mDcBlockInR = mDcBlockOutR = 0.0f;
+        mDcBlockerL.Reset();
+        mDcBlockerR.Reset();
         mTiltLowL = mTiltLowR = 0.0f;
         mPreviousDriveL = mPreviousDriveR = 0.0f;
         mCachedDrive = -1.0f;
@@ -37,14 +39,19 @@ public:
     // the tilt low-pass decay into float subnormals and stay there (a subnormal
     // times a pole close to 1 rounds back to itself). Zero them first.
     void FlushTiny() {
-        for (float* x : { &mDcBlockInL, &mDcBlockOutL, &mDcBlockInR, &mDcBlockOutR, &mTiltLowL, &mTiltLowR, &mPreviousDriveL, &mPreviousDriveR }) {
+        mDcBlockerL.Flush(kTinyState);
+        mDcBlockerR.Flush(kTinyState);
+        for (float* x : { &mTiltLowL, &mTiltLowR, &mPreviousDriveL, &mPreviousDriveR }) {
             if (FastAbs(*x) < kTinyState) *x = 0.0f;
         }
     }
 
     // True when no filter state is subnormal (unit testing)
     bool HasNoSubnormalState() const {
-        for (float x : { mDcBlockInL, mDcBlockOutL, mDcBlockInR, mDcBlockOutR, mTiltLowL, mTiltLowR, mPreviousDriveL, mPreviousDriveR }) {
+        for (double x : { mDcBlockerL.x1, mDcBlockerL.y1, mDcBlockerR.x1, mDcBlockerR.y1 }) {
+            if (IsSubnormal(x)) return false;
+        }
+        for (float x : { mTiltLowL, mTiltLowR, mPreviousDriveL, mPreviousDriveR }) {
             if (IsSubnormal(x)) return false;
         }
         return true;
@@ -55,7 +62,8 @@ public:
         mToneAlpha = static_cast<float>(1.0-Exp(-1.0/(.005*mSampleRate)));
         mTiltAlpha = static_cast<float>(1.0 - Exp(-kTwoPiD * 450.0 / mSampleRate));
         // DC blocker corner in Hz (was a fixed per-sample pole, i.e. a corner that moved with the rate)
-        mDcPole = static_cast<float>(Exp(-kTwoPiD * kDcBlockHz / mSampleRate));
+        mDcBlockerL.Set(mSampleRate, kDcBlockHz);
+        mDcBlockerR.Set(mSampleRate, kDcBlockHz);
     }
 
     // Main-bus preamplifier. The first 10% is exactly linear (+0.10 dB at
@@ -99,20 +107,10 @@ public:
             mDriveCoefficients = PrepareDrive(drive);
             mCachedDrive = drive;
         }
-        float satL = ProcessDrive(inL, mPreviousDriveL);
-        float satR = ProcessDrive(inR, mPreviousDriveR);
-
         // DC Blocker (20 Hz). Runs continuously, so toggling the drive never
         // resumes from a stale state.
-        float dcL = satL - mDcBlockInL + mDcPole * mDcBlockOutL;
-        mDcBlockInL = satL;
-        mDcBlockOutL = dcL;
-        satL = dcL;
-
-        float dcR = satR - mDcBlockInR + mDcPole * mDcBlockOutR;
-        mDcBlockInR = satR;
-        mDcBlockOutR = dcR;
-        satR = dcR;
+        float satL = static_cast<float>(mDcBlockerL.Process(ProcessDrive(inL, mPreviousDriveL)));
+        float satR = static_cast<float>(mDcBlockerR.Process(ProcessDrive(inR, mPreviousDriveR)));
 
         // 2. Transparent Baxandall / Tilt Tone Filter (flat at warmth = 0.0).
         // The low band tracks continuously so re-enabling the tilt is click-free.
@@ -125,8 +123,8 @@ public:
             mLowGain = static_cast<float>(Exp2(static_cast<double>(warmth)));
             mHighGain = 1.0f / mLowGain;
         }
-        mSmoothLow += mToneAlpha * (mLowGain - mSmoothLow);
-        mSmoothHigh += mToneAlpha * (mHighGain - mSmoothHigh);
+        mSmoothLow = protocodus::dsp::control::SettlingGlide(mSmoothLow, mLowGain, mToneAlpha, 1.0e-5f);
+        mSmoothHigh = protocodus::dsp::control::SettlingGlide(mSmoothHigh, mHighGain, mToneAlpha, 1.0e-5f);
         outL = mTiltLowL*mSmoothLow + (satL-mTiltLowL)*mSmoothHigh;
         outR = mTiltLowR*mSmoothLow + (satR-mTiltLowR)*mSmoothHigh;
     }
@@ -184,12 +182,9 @@ private:
 
     double mSampleRate = kReferenceRate;
     float mTiltAlpha = 0.031f;
-    float mDcPole = 0.9986f;
 
-    float mDcBlockInL = 0.0f;
-    float mDcBlockOutL = 0.0f;
-    float mDcBlockInR = 0.0f;
-    float mDcBlockOutR = 0.0f;
+    protocodus::dsp::filters::DcBlocker mDcBlockerL{};
+    protocodus::dsp::filters::DcBlocker mDcBlockerR{};
     float mTiltLowL = 0.0f;
     float mTiltLowR = 0.0f;
     float mCachedWarmth = 2.0f;

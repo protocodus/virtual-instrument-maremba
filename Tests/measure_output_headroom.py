@@ -27,6 +27,7 @@ SOURCES = ("External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/SlidingMinimum.
            "External/ProtocodusDSP/Source/ProtocodusDSP/Dynamics/OutputStage.h",
            "External/ProtocodusDSP/Source/ProtocodusDSP/Math/Builtins.h",
            "External/ProtocodusDSP/Source/ProtocodusDSP/Math/FastMath.h",
+           "External/ProtocodusDSP/Source/ProtocodusDSP/Math/FastMathTables.h",
            "Source/DSP/MainCalibration.h", "Source/DSP/DspMath.h",
            "Tests/OutputHeadroomReconstructionProbe.cpp",
            "Tests/measure_output_headroom.py")

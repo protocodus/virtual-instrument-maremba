@@ -2,6 +2,7 @@
 
 #include "DspMath.h"
 #include "CaptureGeometry.h"
+#include "HannSincDesign.h"
 #include "Oversampler.h"
 #include <algorithm>
 #include <array>
@@ -34,18 +35,7 @@ public:
             auto& source = mSources[static_cast<std::size_t>(id)];
             const double delay = rate * CaptureDistance(CaptureSourcePosition(id), CloseHeadCentre())
                               / kCaptureSpeedOfSound;
-            source.integerDelay = static_cast<int>(Floor(delay));
-            const double fraction = delay - source.integerDelay;
-            double sum = 0.0;
-            for (int tap = 0; tap < kTaps; ++tap) {
-                const double delta = tap - kCentre - fraction;
-                const double sinc = FastAbs(delta) < 1.0e-12 ? 1.0
-                                  : Sin(kPiD * delta) / (kPiD * delta);
-                source.coefficient[tap] = static_cast<float>(sinc * (.5 + .5 * Cos(kPiD * delta / (kTaps / 2.0))));
-                sum += source.coefficient[tap];
-            }
-            for (float& coefficient : source.coefficient)
-                coefficient = static_cast<float>(coefficient / sum);
+            source.integerDelay = DesignHannSincTaps<kTaps>(delay, source.coefficient.data());
             source.tailFrames = 256 + source.integerDelay + kTaps;
         }
         Reset();
