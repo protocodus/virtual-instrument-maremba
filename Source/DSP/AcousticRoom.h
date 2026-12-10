@@ -116,14 +116,20 @@ private:
 // It is causal and stable for 0<d<1; d=0 is the exact identity. Unlike a
 // fractional FIR in a feedback loop, it introduces no extra decay. Its phase
 // delay is approximate away from DC, not an exact broadband time shift.
+// At d=0, a=1 puts the pole on z=-1, cancelled by the zero only in exact
+// arithmetic: in float the rounding excites an undamped Nyquist tone. So d=0
+// passes the input through instead. Every delay that is a whole number of
+// samples takes this path, such as the Hall's line 3 at 44.1 kHz.
 class RoomFractionalDelay {
 public:
     void SetFraction(double fraction) {
         const double d = Clamp(fraction, 0.0, 1.0);
-        mCoefficient = static_cast<float>(d == 0.0 ? 1.0 : protocodus::dsp::filters::Thiran1Coefficient(d));
+        mIdentity = d == 0.0;
+        mCoefficient = static_cast<float>(mIdentity ? 1.0 : protocodus::dsp::filters::Thiran1Coefficient(d));
         Reset();
     }
     float Process(float input) {
+        if (mIdentity) return input;
         const float output = mThiran.Process(input, mCoefficient);
         FlushStates();
         return output;
@@ -136,6 +142,7 @@ public:
 private:
     protocodus::dsp::filters::Thiran1<float> mThiran;
     float mCoefficient = 1.0f;
+    bool mIdentity = true;
 };
 
 // Short Schroeder allpass, H(z)=(D(z)-g)/(1-g*D(z)). External storage is

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <complex>
+#include <cstdint>
 #include <iostream>
 #include <memory>
 #include <new>
@@ -65,6 +66,21 @@ void fractionalTiming(){
         }
         delay.Reset();for(int i=0;i<64;++i)require(delay.Process(i==0?1.f:0.f)==h[static_cast<size_t>(i)],"fractional reset changes phase state");
         delay.SetFraction(0);require(delay.Process(.31f)==.31f&&delay.Process(0)==0,"rate/geometry change retains fractional state");
+    }
+    // A whole-sample delay must leave nothing behind. A pole left on z=-1
+    // turns float rounding of full-mantissa input into a Nyquist tone that
+    // never decays (+-2.5e-5 on this noise), and inside the Hall's loops at
+    // 44.1 kHz into a permanent -135 dBFS tone at the room's output.
+    {
+        RoomFractionalDelay delay;delay.SetFraction(0);uint32_t state=12345;
+        for(int i=0;i<48000;++i){state^=state<<13;state^=state>>17;state^=state<<5;delay.Process(((state>>8)*(1.f/8388608.f)-1.f)*.7310585f);}
+        float tail=0;for(int i=0;i<48000;++i)tail=std::max(tail,std::abs(delay.Process(0)));
+        require(tail==0,"whole-sample fractional delay rings after its input stops");
+        auto room=makeRoom(2,44100.,1);require(room->AddSource(0,CaptureSourcePosition(static_cast<EMarimbaModel>(0),84)),"hall source setup");
+        float x=0,left=0,right=0,peak=0;
+        for(int i=0;i<22050;++i){state^=state<<13;state^=state>>17;state^=state<<5;x=((state>>8)*(1.f/8388608.f)-1.f)*.7310585f;RoomCaptureTestAccess::Pressure(*room,&x,1,left,right);}
+        x=0;for(int i=0;i<20*44100;++i){RoomCaptureTestAccess::Pressure(*room,&x,1,left,right);if(i>=19*44100)peak=std::max({peak,std::abs(left),std::abs(right)});}
+        require(peak<1.e-12f,"Hall tail at 44.1 kHz keeps a tone 20 s after its input stops");
     }
     // This coherent note exposed a .69dB engine error with integer-rounded
     // FDN loops. All rooms now retain the declared continuous loop durations.

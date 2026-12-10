@@ -32,6 +32,10 @@ shipping engine.
 
 ## Version history
 
+### 1.6.10 — 2026-12-10 — Whole-sample room delays leave no Nyquist tone
+
+- **Room late field (`RoomFractionalDelay`):** a delay that lands on a whole number of samples (at the common rates, the Hall's line 3 at `44.1`, `88.2` and `176.4 kHz`) used the Thiran allpass with its pole on `z = −1`, where float rounding left a Nyquist tone that never decayed (about `−135 dBFS` at the room output, `−92 dBFS` from one bare section). It now passes straight through. Every room at a rate with no whole-sample delay, which includes `48`, `96` and `192 kHz` and so every demo, renders bit-identically; the Hall at `44.1 kHz` differs by `−142 dB` re the signal.
+
 ### 1.6.9 — 2026-12-10 — Piezo output RC follows its analog corner
 
 - **Kalimba tine piezo (`PiezoInputCircuit`):** the buffer's output RC (10 kΩ, 820 pF, `19.4 kHz`) was an unprewarped bilinear pole whose `-3 dB` point fell to `13.3 kHz` at `44.1 kHz` (`13.8` at `48`, `17.0` at `88.2`, `17.3` at `96 kHz`), `10.9 dB` under the circuit at `20 kHz` / `44.1 kHz`. It is now `ProtocodusDSP/Filters/OnePole.h::VicanekOnePole`, within `0.21 dB` of the analog RC from DC to `20 kHz` at `44.1`–`96 kHz`. Only the Kalimba tines' piezo passes through it (bars and the kalimba box use the charge-amplifier chain); their piezo carries almost nothing above `5 kHz`, so the Kalimba Pick Sparkle demo nulls against `1.6.8` at `−85 dB` and every bar preset renders bit-identically.
