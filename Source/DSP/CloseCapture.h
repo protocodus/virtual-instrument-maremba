@@ -287,7 +287,18 @@ private:
             case 8: {
                 std::array<float, 8> bufRe{}, bufIm{};
                 std::copy_n(time, 8, bufRe.data());
+                // GCC 13 cannot see that ComplexFft's bit-reversal table holds
+                // only indices below 8 and reports this inlined call as an
+                // out-of-bounds access (-Warray-bounds), which -Werror in
+                // MarembaDSPCxx17 turns into a failed build.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+#endif
                 mFft8.Forward(bufRe.data(), bufIm.data());
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
                 std::copy_n(bufRe.data(), 5, re);
                 std::copy_n(bufIm.data(), 5, im);
                 break;
