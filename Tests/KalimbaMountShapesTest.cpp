@@ -3,6 +3,8 @@
 // generator; this tests the actual frozen coefficients and runtime lookup.
 #include "KalimbaMountShapes.h"
 #include "KalimbaModes.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>

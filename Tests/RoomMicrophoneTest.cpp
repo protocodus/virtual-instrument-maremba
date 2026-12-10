@@ -1,6 +1,7 @@
 // Independent physical transfer, impulse and lifecycle contract for the
 // declared pressure condenser. No instrument/limiter/room can hide its result.
 #include "RoomMicrophone.h"
+#include <cmath>
 #include <complex>
 #include <cstdlib>
 #include <iostream>

@@ -8,6 +8,7 @@
 #include "MicMixer.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
