@@ -49,47 +49,51 @@ public:
         const double resistance = 1.0 / (1.0 / parts.inputResistance + 1.0 / parts.leakageResistance);
         mVoltageGain = (parts.sensorCapacitance / capacitance)
                      * (1.0 + parts.feedbackResistance / parts.gainResistance);
-        // Trapezoidal discretization of the component time constants. Avoid
+        // Trapezoidal discretization of the input time constant. Avoid
         // differentiating force numerically: the high-pass expresses the
         // charge/current relation without rate-dependent transient gain.
         const double hp = 1.0 / (2.0 * fs * resistance * capacitance);
         mHpPole = (1.0 - hp) / (1.0 + hp);
         mHpGain = 1.0 / (1.0 + hp);
-        const double lp = 1.0 / (2.0 * fs * parts.bandwidthResistance * parts.bandwidthCapacitance);
-        mLpPole = (1.0 - lp) / (1.0 + lp);
-        mLpGain = lp / (1.0 + lp);
+        // The output RC's corner (10k, 820p: 19.4 kHz) sits near Nyquist,
+        // where an unwarped trapezoidal pole lands it at 13.3 kHz (44.1 kHz)
+        // to 17.4 kHz (96 kHz). Vicanek's magnitude-matched one-pole follows
+        // the analog RC to within 0.21 dB from DC to 20 kHz at 44.1-96 kHz.
+        mLp.SetLowPass(1.0 / (kTwoPiD * parts.bandwidthResistance * parts.bandwidthCapacitance), fs);
     }
 
     double Process(double openCircuitVoltage) {
         const double hp = mHpGain * (openCircuitVoltage - mHpInput) + mHpPole * mHpOutput;
         mHpInput = openCircuitVoltage;
         mHpOutput = hp;
-        const double lp = mLpGain * (hp + mLpInput) + mLpPole * mLpOutput;
-        mLpInput = hp;
-        mLpOutput = lp;
-        return mVoltageGain * lp;
+        return mVoltageGain * mLp.Process(hp);
     }
 
-    void Reset() { mHpInput = mHpOutput = mLpInput = mLpOutput = 0.0; }
+    void Reset() {
+        mHpInput = mHpOutput = 0.0;
+        mLp.Reset();
+    }
     double StateEnergy() const {
+        const double lpOutput = mLp.previousInput + mLp.difference;
         return mHpInput * mHpInput + mHpOutput * mHpOutput
-             + mLpInput * mLpInput + mLpOutput * mLpOutput;
+             + mLp.previousInput * mLp.previousInput + lpOutput * lpOutput;
     }
     void FlushTiny() {
         if (FastAbs(mHpInput) < 1.0e-15 && FastAbs(mHpOutput) < 1.0e-15
-            && FastAbs(mLpInput) < 1.0e-15 && FastAbs(mLpOutput) < 1.0e-15) Reset();
+            && FastAbs(mLp.previousInput) < 1.0e-15 && FastAbs(mLp.difference) < 1.0e-15) Reset();
     }
     bool HasNoSubnormalState() const {
         return !IsSubnormal(mHpInput)
             && !IsSubnormal(mHpOutput)
-            && !IsSubnormal(mLpInput)
-            && !IsSubnormal(mLpOutput);
+            && !IsSubnormal(mLp.previousInput)
+            && !IsSubnormal(mLp.difference);
     }
 
 private:
     double mVoltageGain = 1.0;
-    double mHpPole = 0.0, mHpGain = 0.0, mLpPole = 0.0, mLpGain = 0.0;
-    double mHpInput = 0.0, mHpOutput = 0.0, mLpInput = 0.0, mLpOutput = 0.0;
+    double mHpPole = 0.0, mHpGain = 0.0;
+    double mHpInput = 0.0, mHpOutput = 0.0;
+    protocodus::dsp::filters::VicanekOnePole mLp;
 };
 
 // A contact transducer attached to the instrument. ProcessSurfaceStrain uses

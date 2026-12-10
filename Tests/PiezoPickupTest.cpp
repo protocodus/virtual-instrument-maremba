@@ -53,16 +53,54 @@ std::complex<double> CircuitResponse(double rate, const Components& parts, doubl
 }
 
 // Independent nodal admittance: i = s * Cp * Vopen, divided by the complete
-// parallel input admittance. Then the resistor-set voltage buffer and output
-// RC network. Map the probe frequency through Tustin's continuous-frequency
-// correspondence, without reproducing implementation coefficients/states.
+// parallel input admittance, then the resistor-set voltage buffer. Map the
+// probe frequency through Tustin's continuous-frequency correspondence,
+// without reproducing implementation coefficients/states. The output RC is
+// Vicanek's magnitude-matched one-pole (its corner is near Nyquist), taken
+// from the shared library's design and evaluated on the unit circle here;
+// TestOutputCornerFollowsAnalog holds it to the analog RC.
 std::complex<double> CircuitReference(double rate, const Components& parts, double frequency) {
     const std::complex<double> s(0.0, 2.0 * rate * std::tan(maremba::kPiD * frequency / rate));
     const auto admittance = 1.0 / parts.inputResistance + 1.0 / parts.leakageResistance
         + s * (parts.sensorCapacitance + parts.cableCapacitance + parts.inputCapacitance);
+    const auto c = protocodus::dsp::filters::VicanekOnePole::DesignLowPass(
+        1.0 / (maremba::kTwoPiD * parts.bandwidthResistance * parts.bandwidthCapacitance), rate);
+    const auto delay = std::polar(1.0, -maremba::kTwoPiD * frequency / rate);
     return s * parts.sensorCapacitance / admittance
         * (1.0 + parts.feedbackResistance / parts.gainResistance)
-        / (1.0 + s * parts.bandwidthResistance * parts.bandwidthCapacitance);
+        * (1.0 + c.correction * (1.0 - delay) / (1.0 + c.a1 * delay));
+}
+
+// The analog circuit itself (s = j 2 pi f), magnitude only.
+double AnalogMagnitude(const Components& parts, double frequency) {
+    const std::complex<double> s(0.0, maremba::kTwoPiD * frequency);
+    const auto admittance = 1.0 / parts.inputResistance + 1.0 / parts.leakageResistance
+        + s * (parts.sensorCapacitance + parts.cableCapacitance + parts.inputCapacitance);
+    return std::abs(s * parts.sensorCapacitance / admittance
+        * (1.0 + parts.feedbackResistance / parts.gainResistance)
+        / (1.0 + s * parts.bandwidthResistance * parts.bandwidthCapacitance));
+}
+
+// The output RC (10k, 820p) corners at 19.4 kHz. An unwarped bilinear pole put
+// its -3 dB point at 13.3 kHz at 44.1 kHz and 17.4 kHz at 96 kHz, 10.9 dB
+// under the circuit at 20 kHz / 44.1 kHz. The matched pole's worst error from
+// DC to 20 kHz at these rates is 0.21 dB (44.1 kHz, near 17 kHz).
+void TestOutputCornerFollowsAnalog() {
+    constexpr double rates[] = {44100, 48000, 88200, 96000};
+    constexpr double frequencies[] = {5000, 10000, 15000, 20000};
+    double worst = 0.0;
+    for (int model = 0; model < 4; ++model) {
+        const auto parts = maremba::PiezoInputCircuit::ForModel(static_cast<maremba::EMarimbaModel>(model));
+        for (double rate : rates) {
+            for (double hz : frequencies) {
+                const double db = 20.0 * std::log10(std::abs(CircuitResponse(rate, parts, hz))
+                                                    / AnalogMagnitude(parts, hz));
+                worst = std::max(worst, std::abs(db));
+                Require(std::abs(db) < 0.25, "pickup bandwidth must follow its analog RC up to 20 kHz at every common rate");
+            }
+        }
+    }
+    std::printf("output_rc_worst_error_db=%.4f\n", worst);
 }
 
 void TestCircuit() {
@@ -124,6 +162,7 @@ void TestCircuit() {
 
 int main() {
     TestCircuit();
+    TestOutputCornerFollowsAnalog();
     constexpr double rates[] = {44100, 48000, 88200, 96000, 192000, 384000, 768000, 1536000};
     constexpr double frequencies[] = {100, 440, 1400, 3000};
     std::array<Transfer, 4> profiles{};

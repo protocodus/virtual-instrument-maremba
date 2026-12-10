@@ -32,6 +32,10 @@ shipping engine.
 
 ## Version history
 
+### 1.6.9 — 2026-12-10 — Piezo output RC follows its analog corner
+
+- **Kalimba tine piezo (`PiezoInputCircuit`):** the buffer's output RC (10 kΩ, 820 pF, `19.4 kHz`) was an unprewarped bilinear pole whose `-3 dB` point fell to `13.3 kHz` at `44.1 kHz` (`13.8` at `48`, `17.0` at `88.2`, `17.3` at `96 kHz`), `10.9 dB` under the circuit at `20 kHz` / `44.1 kHz`. It is now `ProtocodusDSP/Filters/OnePole.h::VicanekOnePole`, within `0.21 dB` of the analog RC from DC to `20 kHz` at `44.1`–`96 kHz`. Only the Kalimba tines' piezo passes through it (bars and the kalimba box use the charge-amplifier chain); their piezo carries almost nothing above `5 kHz`, so the Kalimba Pick Sparkle demo nulls against `1.6.8` at `−85 dB` and every bar preset renders bit-identically.
+
 ### 1.6.8 — 2026-12-08 — Nyquist-normalized Main DC blocker
 
 - **Main-bus DC blocker (`DcBlocker`):** replaced the unnormalized `float` 20 Hz DC blocker in `AnalogPreamp` with `ProtocodusDSP/Filters/OnePole.h::DcBlocker` (`double` state with Nyquist-normalized `0.5 * (1 + r)` gain and denormal flushing). Passband and Nyquist levels sit `-0.011 dB` lower at `48 kHz` (`-0.012 dB` at `44.1 kHz`, `-0.006 dB` at `96 kHz`), removing the slight `2 / (1 + r)` high-frequency gain above unity while keeping every factory RMS/peak anchor within calibration.
