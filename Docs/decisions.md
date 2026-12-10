@@ -134,3 +134,40 @@ full Sympathetic measures -39.3 dB, against -37.7 with per-bar sources). It is
 a CPU approximation, not a measured acoustic fact: a real halo radiates from
 every bar. At full Sympathetic on C4 the halo's own level moves by -1.6 dB on
 rosewood, +2.7 dB on padauk and -4.3 dB on balafon; Kalimba is unchanged.
+
+## 1.6.11 — Main drive's treble and aliases
+
+What was decided: the antialiasing of the Main preamp's soft clipper
+(`Source/DSP/AnalogPreamp.h`) above Drive 10%. First-order antiderivative
+antialiasing has the linear response (1 + z^-1) / 2, a zero at Nyquist, so
+the wet path lost treble the clean path keeps (`−16.7 dB` at 20 kHz at a
+44.1 kHz host). Restoring it also lifts the aliases near Nyquist that the
+low-pass hides, and the physics does not say which trade the preamp should
+make. The letters, rendered at 44.1 kHz on a phrase written for the test
+(5.4 s of hard strokes in C5–C7 and a 2.5 s tail) through Hard Acrylic
+Virtuoso with Drive raised from 0.10 to 0.50, 256-frame blocks, trimmed to
+A's whole-file RMS (B −0.106 dB, C +0.032 dB):
+
+- **A**, the shipping 1.6.10 engine: first-order ADAA. Small-signal
+  response re 1 kHz `−2.4`, `−7.6`, `−16.7 dB` at 10, 16, 20 kHz.
+- **B**: second-order ADAA with the shared library's droop compensator
+  (`DroopCompensator`, r = 2 − √3): flat to Nyquist, but 3–6 dB more
+  aliasing near Nyquist than A. It also failed `Maremba.DriveBehavior`'s
+  alias bound (1.6 dB below the plain waveshaper's fold-back against the
+  2.5 dB required), so it was not eligible to ship whatever the ear said.
+- **C**: the same second-order ADAA without the compensator: the triangular
+  kernel's response (1 + 4z^-1 + z^-2) / 6, `−2.9`, `−6.9`, `−9.2 dB` at 10,
+  16, 20 kHz, and the fewest aliases of the three. In the onset blend
+  (Drive 0.10–0.22) it is the duller at 20 kHz: at Drive 0.16, `−10.2 dB`
+  against A's `−6.1`.
+
+The owner chose **C** by ear on 2026-12-10, after reading the set's key, so
+the choice was not blind. What it licensed: second-order ADAA in
+`AnalogPreamp::ProcessDrive` with no droop compensation, and
+`Maremba.DriveBehavior`'s state check rewritten to hold the triangular-kernel
+average instead of the first-order one; its alias bound is unchanged (C
+reduces fold-back 8.9 dB against the plain waveshaper at 44.1 kHz, A 6.2 dB).
+It is a choice between two defensible antialiasing forms, not a measured
+property of an analog preamp: the curve is authored, not modelled on a
+circuit. No factory preset reaches this path (all ship at Drive 0.10, where
+the stage is bypassed).

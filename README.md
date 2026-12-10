@@ -32,6 +32,10 @@ shipping engine.
 
 ## Version history
 
+### 1.6.11 — 2026-12-10 — Cleaner Main drive, less dull at the very top
+
+- **Main drive (`AnalogPreamp`):** above Drive 10% the soft clipper's antialiasing is second-order (a triangular kernel) instead of first-order, chosen by ear by the owner on 2026-12-10 over a droop-compensated version that let more aliases through. Driven hard, it folds less back into the audio band (an 8 kHz tone at full Drive and `44.1 kHz`: `−19.7` against `−17.0 dBc`), and the wet path's treble falls more gently: `−2.9`, `−6.9` and `−9.2 dB` at `10`, `16` and `20 kHz` at `44.1 kHz`, against `−2.4`, `−7.6` and `−16.7`. Active Drive's delay is one sample instead of about half of one. Every factory preset ships at Drive 10%, where the stage is bypassed, so presets and demos render bit-identically.
+
 ### 1.6.10 — 2026-12-10 — Whole-sample room delays leave no Nyquist tone
 
 - **Room late field (`RoomFractionalDelay`):** a delay that lands on a whole number of samples (at the common rates, the Hall's line 3 at `44.1`, `88.2` and `176.4 kHz`) used the Thiran allpass with its pole on `z = −1`, where float rounding left a Nyquist tone that never decayed (about `−135 dBFS` at the room output, `−92 dBFS` from one bare section). It now passes straight through. Every room at a rate with no whole-sample delay, which includes `48`, `96` and `192 kHz` and so every demo, renders bit-identically; the Hall at `44.1 kHz` differs by `−142 dB` re the signal.

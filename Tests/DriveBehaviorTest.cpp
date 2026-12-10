@@ -152,15 +152,25 @@ void spectra(double rate) {
     }
 }
 
-double averageTarget(double a, double b, float drive) {
-    // Numerical integration is independent of the production closed-form
-    // antiderivative and tests crossings of both rounded rails.
+double averageTarget(double newest, double prior, double oldest, float drive) {
+    // Drive is second-order ADAA (Docs/decisions.md, 2026-12-10), so the
+    // state check holds it to that definition: the static curve averaged under a
+    // triangular kernel that peaks at the prior input and reaches zero at its
+    // neighbours, with the input drawn as straight lines between samples,
+    //   y = integral_0^1 t f(oldest + t (prior - oldest)) dt
+    //     + integral_0^1 (1 - t) f(prior + t (newest - prior)) dt.
+    // On a straight line f(x) = x this is (newest + 4 prior + oldest) / 6.
+    // Simpson integration of the static target is independent of the
+    // production closed-form antiderivatives and crosses both rounded rails.
     constexpr int intervals = 2048;
     double sum = 0;
     for (int i = 0; i <= intervals; ++i) {
-        const float x = static_cast<float>(b+(a-b)*i/intervals);
+        const double t = static_cast<double>(i)/intervals;
+        const float rising = static_cast<float>(oldest+(prior-oldest)*t);
+        const float falling = static_cast<float>(prior+(newest-prior)*t);
         const double weight = i == 0 || i == intervals ? 1 : i%2 ? 4 : 2;
-        sum += weight*AnalogPreamp::ApplyDrive(x,drive);
+        sum += weight*(t*AnalogPreamp::ApplyDrive(rising,drive)
+                       + (1-t)*AnalogPreamp::ApplyDrive(falling,drive));
     }
     return sum/(3*intervals);
 }
@@ -168,7 +178,7 @@ double averageTarget(double a, double b, float drive) {
 void stateAndAutomation(double rate) {
     context = "state rate="+std::to_string(rate);
     AnalogPreamp p; p.SetSampleRate(rate); p.Reset();
-    float previousOut = 0; double previousSaturation = 0, previousInput = 0;
+    float previousOut = 0; double previousSaturation = 0, previousInput = 0, olderInput = 0;
     // DcBlocker uses Nyquist-normalized double coefficients: y = 0.5*(1+r)*(x - x1) + r*y1.
     const double dcPole = std::exp(-2*pi*20/rate);
     const double dcGain = 0.5 * (1.0 + dcPole);
@@ -178,10 +188,10 @@ void stateAndAutomation(double rate) {
         float left,right; p.Process(input[i],0,drive,0,left,right);
         const double recovered = (left-dcPole*previousOut)/dcGain+previousSaturation;
         const double expected = i < 3 ? AnalogPreamp::ApplyDrive(input[i],drive)
-                                     : averageTarget(input[i],previousInput,drive);
+                                     : averageTarget(input[i],previousInput,olderInput,drive);
         require(std::abs(recovered-expected) < 3e-6,
                 "live Drive resumes stale input history or disagrees with its averaged target");
-        previousOut=left; previousSaturation=recovered; previousInput=input[i];
+        previousOut=left; previousSaturation=recovered; olderInput=previousInput; previousInput=input[i];
     }
 
     const auto sequence = [rate](AnalogPreamp& preamp) {
