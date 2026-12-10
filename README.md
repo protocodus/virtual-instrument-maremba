@@ -32,6 +32,10 @@ shipping engine.
 
 ## Version history
 
+### 1.6.12 — 2026-12-10 — Steep decimation at 2x, 4x and 8x
+
+- **Quality decimators (`HalfbandDecimator2x`):** every halfband stage now uses the shared library's 5 + 4 section `Hiir19Halfband2x` coefficients instead of the 1 + 1 section pair, chosen by ear by the owner on 2026-12-10. At `44.1 kHz` what the model makes above the host's Nyquist folded back only `8.3 dB` down onto `20 kHz` and `21.9 dB` onto `16 kHz`; it now sits at the float floor (`−114` to `−118 dB` from `10` to `20 kHz`), and the passband, `−0.7 dB` at `20 kHz` before, is flat to it. On bright, hard playing the top half-octave comes up `0.2` to `1.1 dB`. It costs render time at 2x (about `+10%`) and 4x (about `+17%`) on a development machine; 1x, where every factory preset ships, bypasses the decimators and renders bit-identically.
+
 ### 1.6.11 — 2026-12-10 — Cleaner Main drive, less dull at the very top
 
 - **Main drive (`AnalogPreamp`):** above Drive 10% the soft clipper's antialiasing is second-order (a triangular kernel) instead of first-order, chosen by ear by the owner on 2026-12-10 over a droop-compensated version that let more aliases through. Driven hard, it folds less back into the audio band (an 8 kHz tone at full Drive and `44.1 kHz`: `−19.7` against `−17.0 dBc`), and the wet path's treble falls more gently: `−2.9`, `−6.9` and `−9.2 dB` at `10`, `16` and `20 kHz` at `44.1 kHz`, against `−2.4`, `−7.6` and `−16.7`. Active Drive's delay is one sample instead of about half of one. Every factory preset ships at Drive 10%, where the stage is bypassed, so presets and demos render bit-identically.

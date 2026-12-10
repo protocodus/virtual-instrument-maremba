@@ -39,8 +39,12 @@ public:
     void Reset(bool resetRoomMotion = true) {
         mClose.Reset(); mRoom.Reset(resetRoomMotion);
         for (auto& source : mSource) {
+            // An inactive source's decimators are already at rest
+            // (DownsampleSources resets them when its tail ends), and clearing
+            // all of them in one batch is what Maremba.IdleFlushCost gates.
+            if (source.active)
+                for (auto& decimator : source.decimator) decimator.Reset();
             source.equalEars = true;
-            for (auto& decimator : source.decimator) decimator.Reset();
             source.active = source.receiving = false;
             source.tail = 0;
         }
@@ -242,8 +246,9 @@ private:
             mInput[1][id] = source.equalEars ? mInput[0][id]
                 : source.decimator[1].DownsampleFrame<Factor>(source.buffer[1].data());
             mInput[2][id] = source.decimator[2].DownsampleFrame<Factor>(source.buffer[2].data());
-            // 256 silent host frames take the slowest allpass state far below
-            // float audio precision. Acoustic delay and room tails live in
+            // 256 silent host frames take the slowest allpass state (pole
+            // 0.952) to float audio precision: a full-scale input's decimator
+            // tail is 142 dB down by then. Acoustic delay and room tails live in
             // the capture modules and are not stopped with this emitter.
             if (--source.tail <= 0) {
                 source.active = false;

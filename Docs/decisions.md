@@ -171,3 +171,38 @@ It is a choice between two defensible antialiasing forms, not a measured
 property of an analog preamp: the curve is authored, not modelled on a
 circuit. No factory preset reaches this path (all ship at Drive 0.10, where
 the stage is bypassed).
+
+## 1.6.12 — the Quality decimators' halfband
+
+What was decided: the halfband in every 2x decimator stage
+(`HalfbandDecimator2x`, `Source/DSP/Oversampler.h`) at Quality 2x, 4x and
+8x. The 1 + 1 section polyphase pair rejected only 8.3 dB at 24.1 kHz, the
+image of 20 kHz at a 44.1 kHz host, but Maremba's modes stop at 19 kHz, so
+above the host's Nyquist a 2x render holds only contact and noise, and
+whether a steep filter is an audible improvement worth its CPU is a question
+for the ear. The letters, rendered at 44.1 kHz on a phrase written for the
+test (5.4 s of hard strokes in C5–C7 and a 2.5 s tail) through Hard Acrylic
+Virtuoso with Quality raised from 1x to 2x, 256-frame blocks, trimmed to A's
+whole-file RMS (B +0.002 dB):
+
+- **A**, the shipping 1.6.10 engine: the library's `Fast2Halfband2x`
+  coefficients. Decimator alone at 44.1 kHz: passband `−0.70 dB` at 20 kHz,
+  fold-back `−8.3 dB` onto 20 kHz, `−21.9` onto 16 kHz, `−33.5` onto 10 kHz.
+- **B**: the library's `Hiir19Halfband2x` coefficients (5 + 4 sections) in
+  every stage, in the same compact float decimator: passband flat to
+  20 kHz, fold-back `−114` to `−118 dB` from 10 to 20 kHz, the float floor.
+  On the phrase the top half-octave rises 0.2 to 1.1 dB; render time about
+  11% more at 2x and 15% more at 4x in the set's measurement.
+
+There was no C: the library's other steep halfband (`Elliptic12Halfband2x`)
+costs more for depth a float decimator cannot deliver.
+
+The owner chose **B** by ear on 2026-12-10, after reading the set's key, so
+the choice was not blind. What it licensed: `Hiir19Halfband2x` coefficients
+in every decimator stage at 2x, 4x and 8x, with their extra minimum-phase
+group delay (no latency is reported at any Quality, before or after, and the
+Close, Room, Piezo and Main paths share the decimator, so they stay aligned).
+It did not license the cheaper variant the key named, Hiir19 on the
+host-rate stage only, which would keep the sound and cut the 4x and 8x cost;
+that remains open. 1x, where every factory preset ships, bypasses the
+decimators and is unchanged.

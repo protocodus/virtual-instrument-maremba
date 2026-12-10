@@ -12,10 +12,10 @@ namespace maremba {
 // subnormal values.
 constexpr float kDecimatorTinyState = 1.0e-20f;
 
-// Kept as a compact 28-byte float-coefficient allpass rather than instantiating
-// ProtocodusDSP::PolyphaseHalfband2x<float, 1, 1> (72 bytes with unused upsample
-// branches and double coefficients) so the 2,060 scene decimators retain exact
-// stage ordering, float-native inner-loop arithmetic, and direct HasNoSubnormalState()
+// Kept as a compact float-coefficient allpass rather than instantiating
+// ProtocodusDSP::PolyphaseHalfband2x<float, 5, 4> (unused upsample branches
+// and double coefficients) so the 2,060 scene decimators retain exact stage
+// ordering, float-native inner-loop arithmetic, and direct HasNoSubnormalState()
 // inspection of x1/y1/mZ1 via protocodus::dsp::math::IsSubnormal.
 struct HalfbandAllpass {
     float a = 0.0f;
@@ -46,45 +46,53 @@ struct HalfbandAllpass {
 };
 
 // 2x Decimator using a 2-path polyphase allpass structure with the shared
-// Fast2Halfband2x coefficients.
+// Hiir19Halfband2x coefficients (5 + 4 sections). What lies above the host's
+// Nyquist folds back into the audio band: these keep it at the float floor,
+// about 115 dB down, from 20 kHz up at 44.1 kHz, where a 1 + 1 section pair
+// leaves the image of 20 kHz 8 dB down (Docs/decisions.md, 2026-12-10).
 class HalfbandDecimator2x {
+    using SharedStage = protocodus::dsp::oversampling::Hiir19Halfband2x<float>;
+    static constexpr int kPath0 = 5, kPath1 = 4;
+    static_assert(sizeof(SharedStage::kCoeffsA) == kPath0 * sizeof(double)
+                  && sizeof(SharedStage::kCoeffsB) == kPath1 * sizeof(double), "Hiir19 is 5 + 4 sections");
 public:
     HalfbandDecimator2x() {
-        using SharedStage = protocodus::dsp::oversampling::Fast2Halfband2x<float>;
-        mAp0.a = static_cast<float>(SharedStage::kCoeffsA[0]);
-        mAp1.a = static_cast<float>(SharedStage::kCoeffsB[0]);
+        for (int i = 0; i < kPath0; ++i) mAp0[i].a = static_cast<float>(SharedStage::kCoeffsA[i]);
+        for (int i = 0; i < kPath1; ++i) mAp1[i].a = static_cast<float>(SharedStage::kCoeffsB[i]);
         Reset();
     }
 
     void Reset() {
-        mAp0.Reset();
-        mAp1.Reset();
+        for (auto& ap : mAp0) ap.Reset();
+        for (auto& ap : mAp1) ap.Reset();
         mZ1 = 0.0f;
     }
 
     void FlushTiny() {
-        mAp0.FlushTiny();
-        mAp1.FlushTiny();
+        for (auto& ap : mAp0) ap.FlushTiny();
+        for (auto& ap : mAp1) ap.FlushTiny();
         if (FastAbs(mZ1) < kDecimatorTinyState) mZ1 = 0.0f;
     }
 
     bool HasNoSubnormalState() const {
-        return mAp0.HasNoSubnormalState()
-            && mAp1.HasNoSubnormalState()
-            && !protocodus::dsp::math::IsSubnormal(mZ1);
+        for (const auto& ap : mAp0) if (!ap.HasNoSubnormalState()) return false;
+        for (const auto& ap : mAp1) if (!ap.HasNoSubnormalState()) return false;
+        return !protocodus::dsp::math::IsSubnormal(mZ1);
     }
 
     // Input: two consecutive samples at 2*Fs (s0, s1). Output: one sample at Fs.
     inline float Decimate(float s0, float s1) {
-        float path0 = mAp0.Process(s0);
-        float path1 = mAp1.Process(mZ1);
+        float path0 = s0;
+        for (auto& ap : mAp0) path0 = ap.Process(path0);
+        float path1 = mZ1;
+        for (auto& ap : mAp1) path1 = ap.Process(path1);
         mZ1 = s1;
         return (path0 + path1) * 0.5f;
     }
 
 private:
-    HalfbandAllpass mAp0;
-    HalfbandAllpass mAp1;
+    HalfbandAllpass mAp0[kPath0];
+    HalfbandAllpass mAp1[kPath1];
     float mZ1 = 0.0f;
 };
 
