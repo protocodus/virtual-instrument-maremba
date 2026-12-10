@@ -191,7 +191,7 @@ inline ModalRadiationCoefficient ProjectModalSurface(const double* shapeAtNodes,
     double sine[kRadiationNodes][2], cosine[kRadiationNodes][2];
     for (int point = 0; point < kRadiationNodes; ++point)
         for (int side = 0; side < 2; ++side)
-            FastSinCos(k * paths.delta[point][side], sine[point][side], cosine[point][side]);
+            SinCos(k * paths.delta[point][side], sine[point][side], cosine[point][side]);
     double sumReal[2] = {}, sumImag[2] = {}, sumWeight[2] = {};
     for (int point = 0; point < kRadiationNodes; ++point) {
         const double shape = shapeAtNodes[point];

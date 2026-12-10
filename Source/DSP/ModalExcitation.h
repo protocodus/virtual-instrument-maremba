@@ -5,14 +5,6 @@
 
 namespace maremba {
 
-// sin and cos of one angle to 1 ulp for |x| < 1e5: reduction by quarter
-// turns (Cody-Waite, pi/2 in three parts) and Cephes' minimax polynomials on
-// [-pi/4, pi/4], branch-free so loops over it vectorize; about five times
-// faster than libm. A fresh strike takes some 2000 (mode shapes, radiation).
-inline void FastSinCos(double x, double& s, double& c) {
-    SinCos(x, s, c);
-}
-
 // Mode shapes along the bar (x = 0..1) or tine (x = 0 at the bridge, 1 at the
 // free end). Bars use the generated carved-bar shapes for their first modes
 // and uniform free-free shapes above; both are normalized to max |phi| = 1 and
@@ -40,7 +32,7 @@ inline double UniformBarShape(int mode, double x) {
     const double growing = sigma == 1.0 ? 0.0 : (1.0 - sigma) * Exp(z);
     const double hyperbolic = 0.5 * (growing + (1.0 + sigma) * Exp(-z));
     double sine, cosine;
-    FastSinCos(z, sine, cosine);
+    SinCos(z, sine, cosine);
     return sign * 0.5 * (hyperbolic + cosine - sigma * sine);
 }
 
