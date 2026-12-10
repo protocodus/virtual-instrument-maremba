@@ -6,6 +6,7 @@
 #include "ModalExcitation.h"
 #include "ContactExcitation.h"
 #include "KalimbaBody.h"
+#include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Math/Complex.h"
 #include <algorithm>
 #include <initializer_list>
@@ -1847,10 +1848,7 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
     }
 
     // 9. Microphones and the attached contact transducer.
-    if (mResReadoutGain != 1.0) {
-        mResReadoutGain += mResReadoutStep * (1.0 - mResReadoutGain);
-        if (FastAbs(mResReadoutGain - 1.0) < 1.0e-12) mResReadoutGain = 1.0;
-    }
+    mResReadoutGain = protocodus::dsp::control::SettlingGlide(mResReadoutGain, 1.0, mResReadoutStep, 1.0e-12);
     // Radiate the coupled cavity directly, without an added harmonic layer.
     const double air = airSum * mResReadoutGain;
     double close = barClose + air + buzz * 0.35 + slapSound * 0.35
