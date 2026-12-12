@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MarimbaModel.h"
+#include "ProtocodusDSP/Math/RandomBits.h"
 #include <cstdint>
 
 namespace maremba {
@@ -10,12 +11,8 @@ public:
     explicit FastPRNG(uint32_t seed = 0x12345678) : mState(seed ? seed : 0x12345678) {}
 
     inline uint32_t Next() {
-        uint32_t x = mState;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        mState = x;
-        return x;
+        mState = protocodus::dsp::math::XorShift32(mState);
+        return mState;
     }
 
     // Uniform float in [0, 1)
