@@ -2,6 +2,7 @@
 
 #include "DspMath.h"
 #include "MarimbaModel.h"
+#include "ProtocodusDSP/Modal/SurfaceRadiation.h"
 
 namespace maremba {
 
@@ -11,29 +12,10 @@ namespace maremba {
 // positive at x = 0, the convention of the generated modal masses. Everything
 // here runs at note-on only.
 
-// Free-free Euler-Bernoulli bar, mode m (0 = fundamental). Parity is enforced
-// by mirroring, which also keeps the exponentials small.
+// Free-free Euler-Bernoulli bar, mode m (0 = fundamental). Delegated to
+// ProtocodusDSP/Modal/SurfaceRadiation.h.
 inline double UniformBarShape(int mode, double x) {
-    static constexpr double kRoot[8] = {4.7300407448627, 7.85320462409584, 10.9956078380017,
-        14.137165491257, 17.278759657399, 20.420352245626, 23.56194490204, 26.7035375555};
-    static constexpr double kSigma[4] = {0.982502214576238, 1.00077731190727,
-        0.999966450125409, 1.00000144989766};
-    mode = Max(mode, 0);
-    const double beta = mode < 8 ? kRoot[mode] : (mode + 1.5) * kPiD;
-    const double sigma = mode < 4 ? kSigma[mode] : 1.0;
-    x = Clamp(x, 0.0, 1.0);
-    double sign = 1.0;
-    if (x > 0.5) {
-        x = 1.0 - x;
-        if (mode % 2) sign = -1.0;
-    }
-    const double z = beta * x;
-    // From the fifth mode on sigma is 1 and the growing exponential drops out.
-    const double growing = sigma == 1.0 ? 0.0 : (1.0 - sigma) * Exp(z);
-    const double hyperbolic = 0.5 * (growing + (1.0 + sigma) * Exp(-z));
-    double sine, cosine;
-    SinCos(z, sine, cosine);
-    return sign * 0.5 * (hyperbolic + cosine - sigma * sine);
+    return protocodus::dsp::modal::UniformBarShape(mode, x);
 }
 
 // Carved bar shape: Catmull-Rom interpolation of the half-bar samples.
@@ -74,22 +56,14 @@ inline double TineShape(int mode, double position) {
 // (fraction of the length), five-point Gauss-Legendre.
 template <typename Shape>
 inline double FootprintAverage(Shape&& shape, double x, double width) {
-    static constexpr double kNode[5] = {-0.906179845938664, -0.538469310105683, 0.0,
-                                        0.538469310105683, 0.906179845938664};
-    static constexpr double kWeight[5] = {0.236926885056189, 0.478628670499366, 0.568888888888889,
-                                          0.478628670499366, 0.236926885056189};
-    const double half = 0.5 * Clamp(width, 0.0, 0.3);
-    if (half < 1.0e-9) return shape(x);
-    double sum = 0.0;
-    for (int i = 0; i < 5; ++i) sum += kWeight[i] * shape(Clamp(x + half * kNode[i], 0.0, 1.0));
-    return 0.5 * sum;
+    return protocodus::dsp::modal::FootprintAverage(shape, x, width);
 }
 
 // Mean square over the patch: the part of a mode the contact can damp even
 // where opposite lobes cancel its force projection.
 template <typename Shape>
 inline double FootprintMeanSquare(Shape&& shape, double x, double width) {
-    return FootprintAverage([&shape](double y) { const double v = shape(y); return v * v; }, x, width);
+    return protocodus::dsp::modal::FootprintMeanSquare(shape, x, width);
 }
 
 } // namespace maremba

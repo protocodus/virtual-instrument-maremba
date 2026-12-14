@@ -9,8 +9,8 @@
 
 namespace maremba {
 struct ReferenceChargeAmpTestAccess {
-    static double Node(const ReferenceChargeAmp& amp) { return amp.mNode; }
-    static double Output(const ReferenceChargeAmp& amp) { return amp.mOutput; }
+    static double Node(const ReferenceChargeAmp& amp) { return amp.NodeVoltage(); }
+    static double Output(const ReferenceChargeAmp& amp) { return amp.OutputVoltage(); }
 };
 }
 

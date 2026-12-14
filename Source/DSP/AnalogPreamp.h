@@ -3,6 +3,7 @@
 #include "DspMath.h"
 #include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
+#include "ProtocodusDSP/Waveshapers/SoftClip.h"
 #include <initializer_list>
 
 namespace maremba {
@@ -138,50 +139,16 @@ private:
     static constexpr double kDriveBiasOutput = static_cast<double>(kDriveBias)
         - static_cast<double>(kDriveBias) * kDriveBias * kDriveBias / 3.0;
 
-    // A C1 soft clipper and its continuous primitive. This is an authored
-    // preamp characteristic, not a claim to model a particular analog circuit.
-    static double DriveCurve(double x) {
-        if (x >= 1.0) return 2.0 / 3.0;
-        if (x <= -1.0) return -2.0 / 3.0;
-        return x - x * x * x / 3.0;
+    // A C1 soft clipper and its second-order ADAA triangular-kernel halves,
+    // delegated to ProtocodusDSP::waveshapers::CubicRailAdaa2.
+    static double DriveCurve(double x) noexcept {
+        return protocodus::dsp::waveshapers::CubicRailAdaa2::Curve(x);
     }
-    static double DrivePrimitive(double x) {
-        const double ax = x < 0.0 ? -x : x;
-        if (ax >= 1.0) return (2.0 / 3.0) * ax - 0.25;
-        const double square = x * x;
-        return square * (0.5 - square / 12.0);
+    static double FallingHalf(double p, double q) noexcept {
+        return protocodus::dsp::waveshapers::CubicRailAdaa2::FallingHalf(p, q);
     }
-    // Second antiderivative of DriveCurve, zero at the origin.
-    static double DrivePrimitive2(double x) {
-        if (x >= 1.0) return x * (1.0 / 3.0 * x - 0.25) + 1.0 / 15.0;
-        if (x <= -1.0) return -(x * (1.0 / 3.0 * x + 0.25) + 1.0 / 15.0);
-        return x * x * x * (1.0 / 6.0 - x * x / 60.0);
-    }
-    // The two halves of a triangular (second-order ADAA) kernel over the
-    // segment from p to q: Falling weights the curve by (1 - t), Rising by t.
-    // Inside the polynomial they are expanded (Beta integrals of the cubic),
-    // which avoids cancellation around tiny samples.
-    static double FallingHalf(double p, double q) {
-        if (p >= -1.0 && p <= 1.0 && q >= -1.0 && q <= 1.0)
-            return (2.0 * p + q) / 6.0
-                - (p * p * (4.0 * p + 3.0 * q) + q * q * (2.0 * p + q)) / 60.0;
-        if (p >= 1.0 && q >= 1.0) return 1.0 / 3.0;
-        if (p <= -1.0 && q <= -1.0) return -1.0 / 3.0;
-        const double delta = q - p;
-        // Below this step the divided differences lose more to rounding
-        // (about 1e-16 / delta^2) than the centroid rule's error (delta^2).
-        if (delta > -1.0e-4 && delta < 1.0e-4) return 0.5 * DriveCurve(p + delta / 3.0);
-        return ((DrivePrimitive2(q) - DrivePrimitive2(p)) / delta - DrivePrimitive(p)) / delta;
-    }
-    static double RisingHalf(double p, double q) {
-        if (p >= -1.0 && p <= 1.0 && q >= -1.0 && q <= 1.0)
-            return (p + 2.0 * q) / 6.0
-                - (p * p * (p + 2.0 * q) + q * q * (3.0 * p + 4.0 * q)) / 60.0;
-        if (p >= 1.0 && q >= 1.0) return 1.0 / 3.0;
-        if (p <= -1.0 && q <= -1.0) return -1.0 / 3.0;
-        const double delta = q - p;
-        if (delta > -1.0e-4 && delta < 1.0e-4) return 0.5 * DriveCurve(q - delta / 3.0);
-        return (DrivePrimitive(q) - (DrivePrimitive2(q) - DrivePrimitive2(p)) / delta) / delta;
+    static double RisingHalf(double p, double q) noexcept {
+        return protocodus::dsp::waveshapers::CubicRailAdaa2::RisingHalf(p, q);
     }
     float ProcessDrive(float sample, float& previous, float& previous2) {
         const float prior = previous, prior2 = previous2;

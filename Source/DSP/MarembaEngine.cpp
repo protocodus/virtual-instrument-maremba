@@ -1017,8 +1017,17 @@ void MarembaEngine::RenderBatch(float* outMainL, float* outMainR,
         mVolumeGain += mVolumeAlpha * (volumeTarget - mVolumeGain);
         preL *= mVolumeGain * kMainOutputCalibrationGain * mMainModelGain;
         preR *= mVolumeGain * kMainOutputCalibrationGain * mMainModelGain;
+        // Do not let the main limiter sanitize away a non-finite or runaway
+        // raw main frame before the last-resort fail-safe guard can reset.
+        const float rawMainL = preL * kMainCalibrationGain;
+        const float rawMainR = preR * kMainCalibrationGain;
+        if (!(FastAbs(rawMainL) <= kMaxOutputLevel) || !(FastAbs(rawMainR) <= kMaxOutputLevel)) {
+            Reset();
+            zeroFrames(0);
+            return;
+        }
         float mainL = 0.0f, mainR = 0.0f;
-        mLimiter.Process(preL * kMainCalibrationGain, preR * kMainCalibrationGain, mainL, mainR);
+        mLimiter.Process(rawMainL, rawMainR, mainL, mainR);
 
         // The quality-switch fade remains after the shared lookahead delay.
         std::array<float, 7> frame = {mainL, mainR, 0, 0, 0, 0, 0};
