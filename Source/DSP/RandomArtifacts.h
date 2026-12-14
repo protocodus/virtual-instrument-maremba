@@ -8,11 +8,9 @@ namespace maremba {
 
 class FastPRNG {
 public:
-    explicit FastPRNG(uint32_t seed = 0x12345678) : mState(seed ? seed : 0x12345678) {}
+    explicit FastPRNG(uint32_t seed = 0x12345678) : stream_(seed ? seed : 0x12345678) {}
 
-    inline uint32_t Next() {
-        return mState = protocodus::dsp::math::XorShift32(mState);
-    }
+    inline uint32_t Next() { return stream_.Next(); }
 
     // Uniform float in [0, 1)
     inline float NextFloat() {
@@ -32,15 +30,11 @@ public:
     // Full-state precision for event-rate contact parameters. The audio noise
     // helpers above retain their existing sequence and cost.
     inline double NextGaussianDouble() {
-        constexpr double scale = 1.0 / 2147483648.0;
-        const double a = static_cast<double>(Next()) * scale - 1.0;
-        const double b = static_cast<double>(Next()) * scale - 1.0;
-        const double c = static_cast<double>(Next()) * scale - 1.0;
-        return (a + b + c) / 3.0;
+        return stream_.BipolarSum3() / 3.0;
     }
 
 private:
-    uint32_t mState;
+    protocodus::dsp::math::XorShift32Noise stream_;
 };
 
 // A new physical stroke for every strike, including Variance = 0: where the
