@@ -4,6 +4,7 @@
 #include "MarimbaModel.h"
 #include "PiezoReferenceCircuit.h"
 #include "ProtocodusDSP/Filters/Biquad.h"
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include <algorithm>
 
 namespace maremba {
@@ -53,8 +54,7 @@ public:
         // differentiating force numerically: the high-pass expresses the
         // charge/current relation without rate-dependent transient gain.
         const double hp = 1.0 / (2.0 * fs * resistance * capacitance);
-        mHpPole = (1.0 - hp) / (1.0 + hp);
-        mHpGain = 1.0 / (1.0 + hp);
+        mHp.SetPrewarped(hp);
         // The output RC's corner (10k, 820p: 19.4 kHz) sits near Nyquist,
         // where an unwarped trapezoidal pole lands it at 13.3 kHz (44.1 kHz)
         // to 17.4 kHz (96 kHz). Vicanek's magnitude-matched one-pole follows
@@ -63,36 +63,32 @@ public:
     }
 
     double Process(double openCircuitVoltage) {
-        const double hp = mHpGain * (openCircuitVoltage - mHpInput) + mHpPole * mHpOutput;
-        mHpInput = openCircuitVoltage;
-        mHpOutput = hp;
+        const double hp = mHp.High(openCircuitVoltage);
         return mVoltageGain * mLp.Process(hp);
     }
 
     void Reset() {
-        mHpInput = mHpOutput = 0.0;
+        mHp.Reset();
         mLp.Reset();
     }
     double StateEnergy() const {
         const double lpOutput = mLp.previousInput + mLp.difference;
-        return mHpInput * mHpInput + mHpOutput * mHpOutput
+        return mHp.s * mHp.s
              + mLp.previousInput * mLp.previousInput + lpOutput * lpOutput;
     }
     void FlushTiny() {
-        if (FastAbs(mHpInput) < 1.0e-15 && FastAbs(mHpOutput) < 1.0e-15
+        if (FastAbs(mHp.s) < 1.0e-15
             && FastAbs(mLp.previousInput) < 1.0e-15 && FastAbs(mLp.difference) < 1.0e-15) Reset();
     }
     bool HasNoSubnormalState() const {
-        return !IsSubnormal(mHpInput)
-            && !IsSubnormal(mHpOutput)
+        return !IsSubnormal(mHp.s)
             && !IsSubnormal(mLp.previousInput)
             && !IsSubnormal(mLp.difference);
     }
 
 private:
     double mVoltageGain = 1.0;
-    double mHpPole = 0.0, mHpGain = 0.0;
-    double mHpInput = 0.0, mHpOutput = 0.0;
+    protocodus::dsp::filters::OnePole mHp;
     protocodus::dsp::filters::VicanekOnePole mLp;
 };
 
@@ -157,9 +153,7 @@ public:
         mAdcEnergyScale = mPostAdcGain * mPostAdcGain / (kAdcPeakVolts * kAdcPeakVolts);
         // Adhesive/sensor mass softens fast strain before charge conversion;
         // this mechanical bandwidth is separate from the buffer's RC pole.
-        const double lp = Tan(kPiD * Min(mount.adhesiveHz, fs * 0.38) / fs);
-        mLpPole = (1.0 - lp) / (1.0 + lp);
-        mLpGain = lp / (1.0 + lp);
+        mLp.Set(mount.adhesiveHz, fs, 0.01, 0.38);
         mConfiguredRate = fs;
         mConfiguredModel = static_cast<int>(model);
     }
@@ -169,7 +163,7 @@ public:
         mPatch.Reset();
         mCircuit.Reset();
         mChargeAmp.Reset();
-        mLpInput = mLpOutput = 0.0;
+        mLp.Reset();
     }
 
     // Signed tensile strain -> generated charge -> amplifier volts -> a
@@ -203,9 +197,7 @@ public:
                                            + 0.78 * impactForce);
         const double strainVoltage = mDirectMix * strain + 0.10 * structuralBody
                             + mForceMix * impactForce + mBodyMix * body + mPatchMix * patch;
-        const double lp = mLpGain * (strainVoltage + mLpInput) + mLpPole * mLpOutput;
-        mLpInput = strainVoltage;
-        mLpOutput = lp;
+        const double lp = mLp.Low(strainVoltage);
         return mOutputGain * mCircuit.Process(lp);
     }
 
@@ -297,7 +289,7 @@ public:
     double StateEnergy() const {
         return mBody.StateEnergy() + mPatch.StateEnergy() + mCircuit.StateEnergy()
              + mChargeAmp.StateEnergy() * mAdcEnergyScale
-             + mLpInput * mLpInput + mLpOutput * mLpOutput;
+             + mLp.s * mLp.s;
     }
 
     void FlushTiny() {
@@ -305,16 +297,15 @@ public:
         mPatch.FlushTiny();
         mCircuit.FlushTiny();
         mChargeAmp.FlushTiny();
-        if (FastAbs(mLpInput) < 1.0e-15 && FastAbs(mLpOutput) < 1.0e-15) {
-            mLpInput = mLpOutput = 0.0;
+        if (FastAbs(mLp.s) < 1.0e-15) {
+            mLp.Reset();
         }
     }
 
     bool HasNoSubnormalState() const {
         return mBody.HasNoSubnormalState() && mPatch.HasNoSubnormalState() && mCircuit.HasNoSubnormalState()
             && mChargeAmp.HasNoSubnormalState()
-            && !IsSubnormal(mLpInput)
-            && !IsSubnormal(mLpOutput);
+            && !IsSubnormal(mLp.s);
     }
 
 private:
@@ -347,8 +338,7 @@ private:
     int mConfiguredModel = -1;
     double mBodyMix = 0.0, mPatchMix = 0.0, mDirectMix = 0.0;
     double mForceMix = 0.0, mOutputGain = 1.0;
-    double mLpPole = 0.0, mLpGain = 0.0;
-    double mLpInput = 0.0, mLpOutput = 0.0;
+    protocodus::dsp::filters::OnePole mLp;
 };
 
 } // namespace maremba

@@ -7,6 +7,7 @@
 #include "ContactExcitation.h"
 #include "KalimbaBody.h"
 #include "ProtocodusDSP/Control/Smoother.h"
+#include "ProtocodusDSP/Filters/IirDesign.h"
 #include "ProtocodusDSP/Math/Complex.h"
 #include "ProtocodusDSP/Math/Simd.h"
 #include <algorithm>
@@ -1290,31 +1291,22 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
         // Fourth-order Butterworth high-pass (bilinear, two sections) and a
         // notch (Q 1.5) on the fundamental for the buzz.
         const double corner = Min(Max(1.5 * f0, 350.0), 0.2 * fs);
-        const double k = Tan(kPiD * corner / fs);
-        constexpr double kSectionQ[2] = {0.5411961001461970, 1.3065629648763764};
-        for (int s = 0; s < 2; ++s) {
-            const double norm = 1.0 / (1.0 + k / kSectionQ[s] + k * k);
-            protocodus::dsp::filters::Biquad coeffs;
-            coeffs.b0 = norm;
-            coeffs.b1 = -2.0 * norm;
-            coeffs.b2 = norm;
-            coeffs.a1 = 2.0 * (k * k - 1.0) * norm;
-            coeffs.a2 = (1.0 - k / kSectionQ[s] + k * k) * norm;
-            mBuzzFilter[s].SetCoefficients(coeffs);
+        const auto hp = protocodus::dsp::filters::DesignButterworth(
+            protocodus::dsp::filters::IirResponse::HighPass, 4, fs, corner);
+        if (hp.valid && hp.numSections == 2) {
+            mBuzzFilter[0].SetCoefficients(hp.sections[0]);
+            mBuzzFilter[1].SetCoefficients(hp.sections[1]);
+        } else {
+            mBuzzFilter[0].SetCoefficients({});
+            mBuzzFilter[1].SetCoefficients({});
         }
-        const double w = kTwoPiD * Min(f0, 0.2 * fs) / fs;
-        double sinW = 0.0, cosW = 1.0;
-        SinCos(w, sinW, cosW);
-        const double alpha = sinW / (2.0 * 1.5);
-        const double norm = 1.0 / (1.0 + alpha);
-        const double b1 = -2.0 * cosW * norm;
-        protocodus::dsp::filters::Biquad notch;
-        notch.b0 = norm;
-        notch.b1 = b1;
-        notch.b2 = norm;
-        notch.a1 = b1;
-        notch.a2 = (1.0 - alpha) * norm;
-        mBuzzFilter[2].SetCoefficients(notch);
+        const double notchHz = Min(f0, 0.2 * fs);
+        const auto notch = protocodus::dsp::filters::DesignButterworth(
+            protocodus::dsp::filters::IirResponse::BandStop, 1, fs, notchHz, notchHz / 1.5);
+        if (notch.valid && notch.numSections >= 1)
+            mBuzzFilter[2].SetCoefficients(notch.sections[0]);
+        else
+            mBuzzFilter[2].SetCoefficients({});
         if (!isRestrike)
             for (auto& section : mBuzzFilter) section.Clear();
     }

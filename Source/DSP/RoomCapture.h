@@ -5,7 +5,9 @@
 #include "CaptureGeometry.h"
 #include "RoomMicrophone.h"
 #include "EarlyReflectionScatter.h"
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Math/Simd.h"
+#include "ProtocodusDSP/Spatial/RoomGeometry.h"
 #include <array>
 #include <algorithm>
 #include <cstddef>
@@ -38,18 +40,18 @@ public:
         Paths result{};
         const double d = CaptureDistance(source, mic);
         result[0] = {d, d / kCaptureSpeedOfSound, kReferenceDistance / Max(d, .01), -1};
+        protocodus::dsp::spatial::ShoeboxRoom box{};
+        box.left = -room.origin.x;
+        box.right = room.dimensions.x - room.origin.x;
+        box.back = -room.origin.y;
+        box.front = room.dimensions.y - room.origin.y;
+        box.floor = -room.origin.z;
+        box.ceiling = room.dimensions.z - room.origin.z;
+        const auto images = protocodus::dsp::spatial::FirstOrderImageSources(
+            box, {source.x, source.y, source.z});
         for (int wall = 0; wall < 6; ++wall) {
-            CapturePoint image = source;
-            const int axis = wall / 2;
-            const double position = axis == 0 ? source.x : axis == 1 ? source.y : source.z;
-            const double origin = axis == 0 ? room.origin.x : axis == 1 ? room.origin.y : room.origin.z;
-            const double size = axis == 0 ? room.dimensions.x : axis == 1 ? room.dimensions.y : room.dimensions.z;
-            const double reflected = wall % 2 == 0 ? -position - 2.0 * origin
-                                                   : 2.0 * (size - origin) - position;
-            if (axis == 0) image.x = reflected;
-            else if (axis == 1) image.y = reflected;
-            else image.z = reflected;
-            const double distance = CaptureDistance(image, mic);
+            const auto& img = images[static_cast<size_t>(wall)];
+            const double distance = CaptureDistance({img.x, img.y, img.z}, mic);
             result[static_cast<size_t>(wall + 1)] = {
                 distance, distance / kCaptureSpeedOfSound,
                 kReferenceDistance / Max(distance, .01), wall};
@@ -126,8 +128,12 @@ public:
         for (auto& microphone : mMicrophone) microphone.SetSampleRate(mRate);
         for (int type = 0; type < 3; ++type) {
             auto& room = mRoom[static_cast<size_t>(type)];
-            for (int wall = 0; wall < 6; ++wall)
+            for (int wall = 0; wall < 6; ++wall) {
                 room.wall[static_cast<size_t>(wall)] = ReflectionCoefficients(type, wall, mRate);
+                for (int channel = 0; channel < 2; ++channel)
+                    room.filter[static_cast<size_t>(channel)][static_cast<size_t>(wall)].Configure(
+                        room.wall[static_cast<size_t>(wall)]);
+            }
             for(int channel=0;channel<2;++channel)for(int wall=0;wall<6;++wall)
                 room.scatter[static_cast<size_t>(channel*6+wall)].Configure(ScatteringBudget(type,wall,channel),mRate);
             room.voicing = Voicing(type);
@@ -296,7 +302,7 @@ public:
         for (auto& room : mRoom) for (auto& tail : room.tail) tail.FlushStates();
         for (auto& room : mRoom)
             for (auto& channel : room.filter) for (auto& filter : channel)
-                for (double& state : filter.state) if (FastAbs(state) < 1.e-24) state=0.0;
+                filter.FlushTiny();
     }
     // Diagnostic only: scans allocated history. Private FDN filter states are
     // flushed every Process frame; its public delay storage is checked here.
@@ -309,7 +315,7 @@ public:
         for(const auto& room:mRoom)for(float value:room.scatterMemory)if(!normal(value))return false;
         for (const auto& room : mRoom)
             for (const auto& channel : room.filter) for (const auto& filter : channel)
-                for (double value : filter.state) if (!normal(value)) return false;
+                if (!filter.HasNoSubnormalState()) return false;
         return true;
     }
     size_t AllocatedSamples() const { return mHistory.size(); }
@@ -317,17 +323,31 @@ public:
     double MaximumHistorySeconds() const { return mHistorySeconds; }
 
 private:
-    struct Shelf { double b0=1.0,b1=0.0,a1=0.0; };
-    struct WallCoefficients { double gain=1.0; std::array<Shelf,3> shelf{}; };
+    struct WallCoefficients {
+        double gain = 1.0;
+        std::array<protocodus::dsp::filters::OnePoleSection, 3> shelf{};
+    };
     struct WallState {
-        std::array<double,3> state{};
+        std::array<protocodus::dsp::filters::OnePoleSection, 3> shelf{};
+        void Configure(const WallCoefficients& c) {
+            for (size_t i = 0; i < shelf.size(); ++i)
+                shelf[i].SetCoefficients(c.shelf[i].b0, c.shelf[i].b1, c.shelf[i].a1);
+        }
+        void Reset() {
+            for (auto& s : shelf) s.Reset();
+        }
+        void FlushTiny() {
+            for (auto& s : shelf) s.Flush(1.e-24);
+        }
+        bool HasNoSubnormalState() const {
+            for (const auto& s : shelf) if (IsSubnormal(s.z1)) return false;
+            return true;
+        }
         float Process(float x, const WallCoefficients& c) {
             double y = x * c.gain;
-            for (size_t i=0;i<state.size();++i) {
-                const double next=c.shelf[i].b0*y+state[i];
-                state[i]=c.shelf[i].b1*y-c.shelf[i].a1*next;
-                if (FastAbs(state[i])<1.e-24) state[i]=0.0;
-                y=next;
+            for (auto& s : shelf) {
+                y = s.Process(y);
+                s.Flush(1.e-24);
             }
             return static_cast<float>(y);
         }
@@ -380,11 +400,15 @@ private:
         WallCoefficients result;result.gain=gain[1];
         const auto lowShelf=[&](double hz,double dc) {
             const double pole=2.0*rate*Tan(kPiD*Min(hz,.4*rate)/rate),k=2.0*rate;
-            return Shelf{(k+pole*dc)/(k+pole),(pole*dc-k)/(k+pole),(pole-k)/(k+pole)};
+            protocodus::dsp::filters::OnePoleSection s;
+            s.SetCoefficients((k+pole*dc)/(k+pole),(pole*dc-k)/(k+pole),(pole-k)/(k+pole));
+            return s;
         };
         const auto highShelf=[&](double hz,double high) {
             const double pole=2.0*rate*Tan(kPiD*Min(hz,.4*rate)/rate),k=2.0*rate;
-            return Shelf{(k*high+pole)/(k+pole),(pole-k*high)/(k+pole),(pole-k)/(k+pole)};
+            protocodus::dsp::filters::OnePoleSection s;
+            s.SetCoefficients((k*high+pole)/(k+pole),(pole-k*high)/(k+pole),(pole-k)/(k+pole));
+            return s;
         };
         result.shelf={lowShelf(220.0,gain[0]/gain[1]),highShelf(2200.0,gain[2]/gain[1]),highShelf(7500.0,gain[3]/gain[2])};
         return result;
@@ -559,7 +583,7 @@ private:
         room.flush=0;
         if(!room.scatterMemory.empty())for(size_t i=0;i<room.scatter.size();++i)
             room.scatter[i].Reset(room.scatterMemory.data()+room.scatterOffset[i]);
-        for(auto& channel:room.filter)for(auto& filter:channel)filter.state.fill(0.0);
+        for(auto& channel:room.filter)for(auto& filter:channel)filter.Reset();
         mRoomRan[static_cast<size_t>(type)]=false;
     }
 

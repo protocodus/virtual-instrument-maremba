@@ -160,10 +160,11 @@ public:
         mDelay = mExactDelay > 0.0 ? static_cast<int>(Floor(mExactDelay)) - 1 : 0;
         mCoefficient = Clamp(coefficient, -kMaximumCoefficient, kMaximumCoefficient);
         const double fractional = mExactDelay > 0.0 ? mExactDelay - mDelay : 1.0;
-        mFractionCoefficient = static_cast<float>((1.0 - fractional) / (1.0 + fractional));
+        mFractionCoefficient = static_cast<float>(
+            protocodus::dsp::filters::Thiran1Coefficient(fractional));
         mImmediateCoefficient = (mFractionCoefficient - mCoefficient)
                               / (1.0f - mFractionCoefficient * mCoefficient);
-        mFractionState = 0.0f;
+        mThiran.Reset();
         mWrite = 0;
     }
     float Process(float input, float* storage) {
@@ -171,13 +172,13 @@ public:
         if (mDelay == 0) {
             // The core has feedthrough here. Solve that feedback analytically
             // as one allpass, rather than introducing an extra sample delay.
-            const float output = mImmediateCoefficient * input + mFractionState;
-            mFractionState = FlushTiny(input - mImmediateCoefficient * output);
+            const float output = mThiran.Process(input, mImmediateCoefficient);
+            mThiran.Flush();
             return output;
         }
         const float read = storage[mWrite];
-        const float delayed = mFractionCoefficient * read + mFractionState;
-        mFractionState = FlushTiny(read - mFractionCoefficient * delayed);
+        const float delayed = mThiran.Process(read, mFractionCoefficient);
+        mThiran.Flush();
         const float output = delayed - mCoefficient * input;
         storage[mWrite] = FlushTiny(input + mCoefficient * output);
         if (++mWrite == mDelay) mWrite = 0;
@@ -185,7 +186,7 @@ public:
     }
     void Reset(float* storage) {
         if (mDelay > 0) std::fill(storage, storage + mDelay, 0.0f);
-        mFractionState = 0.0f;
+        mThiran.Reset();
         mWrite = 0;
     }
     int Delay() const { return mDelay; }
@@ -199,7 +200,8 @@ private:
     int mDelay = 0, mWrite = 0;
     double mExactDelay = 0.0;
     float mCoefficient = 0.0f, mFractionCoefficient = 0.0f;
-    float mImmediateCoefficient = 0.0f, mFractionState = 0.0f;
+    float mImmediateCoefficient = 0.0f;
+    protocodus::dsp::filters::Thiran1<float> mThiran;
 };
 
 // Twelve delay lines coupled by an orthogonal (lossless) matrix, a feedback

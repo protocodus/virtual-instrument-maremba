@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
 #include <algorithm>
 #include <array>
@@ -57,7 +58,7 @@ public:
         const double omega=FastSqrt(C);
         const double k=omega<.9*kPiD*mRate ? omega/Tan(omega/(2.*mRate)) : 2.*mRate;
         const double den=k*k+B*k+C;
-        mMechanical={C/den,2.*C/den,C/den,2.*(C-k*k)/den,(k*k-B*k+C)/den};
+        mMechanical.SetCoefficients({C/den,2.*C/den,C/den,2.*(C-k*k)/den,(k*k-B*k+C)/den});
         mVent=HighPass(vent,2.*mRate,1.);
         const double cap=kCapsuleCapacitance+kBufferInputCapacitance;
         mInput=HighPass(1./(kBufferInputResistance*cap),2.*mRate,kCapsuleCapacitance/cap);
@@ -75,17 +76,17 @@ public:
         y=mMechanical.Process(y);y=mInput.Process(y);y=mOutput.Process(y);
         return static_cast<float>(y*mSensitivity);
     }
-    void Reset(){mMechanical.Reset();mVent.Reset();mInput.Reset();mOutput.Reset();}
-    void FlushTiny(){mMechanical.Flush();mVent.Flush(1.e-24);mInput.Flush(1.e-24);mOutput.Flush(1.e-24);}
-    bool HasNoSubnormalState()const{return mMechanical.Normal()&&!IsSubnormal(mVent.z1)&&!IsSubnormal(mInput.z1)&&!IsSubnormal(mOutput.z1);}
+    void Reset(){mMechanical.Clear();mVent.Reset();mInput.Reset();mOutput.Reset();}
+    void FlushTiny(){
+        mMechanical.z1=dsp_math::FlushTiny(mMechanical.z1,1.e-24);
+        mMechanical.z2=dsp_math::FlushTiny(mMechanical.z2,1.e-24);
+        mVent.Flush(1.e-24);mInput.Flush(1.e-24);mOutput.Flush(1.e-24);
+    }
+    bool HasNoSubnormalState()const{
+        return !IsSubnormal(mMechanical.z1)&&!IsSubnormal(mMechanical.z2)
+            &&!IsSubnormal(mVent.z1)&&!IsSubnormal(mInput.z1)&&!IsSubnormal(mOutput.z1);
+    }
 private:
-    struct Section {
-        double b0=1.,b1=0.,b2=0.,a1=0.,a2=0.,s1=0.,s2=0.;
-        double Process(double x){const double y=b0*x+s1;s1=b1*x-a1*y+s2;s2=b2*x-a2*y;Flush();return y;}
-        void Reset(){s1=s2=0.;}
-        void Flush(){if(s1<1.e-24&&s1> -1.e-24)s1=0.;if(s2<1.e-24&&s2> -1.e-24)s2=0.;}
-        bool Normal()const{return !IsSubnormal(s1)&&!IsSubnormal(s2);}
-    };
     static double SectionPower(double b0,double b1,double b2,double a1,double a2,double w){
         double c=1.0,s=0.0,c2=1.0,s2w=0.0;
         SinCos(w,s,c);
@@ -93,7 +94,7 @@ private:
         const double nr=b0+b1*c+b2*c2,ni=b1*s+b2*s2w,dr=1.+a1*c+a2*c2,di=a1*s+a2*s2w;
         return (nr*nr+ni*ni)/(dr*dr+di*di);
     }
-    static double Power(const Section& s,double w){return SectionPower(s.b0,s.b1,s.b2,s.a1,s.a2,w);}
+    static double Power(const protocodus::dsp::filters::Biquad& s,double w){return SectionPower(s.b0,s.b1,s.b2,s.a1,s.a2,w);}
     static double Power(const protocodus::dsp::filters::OnePoleSection& s,double w){return SectionPower(s.b0,s.b1,0.,s.a1,0.,w);}
     static protocodus::dsp::filters::OnePoleSection HighPass(double pole,double k,double gain){
         const double b=gain*k/(k+pole);
@@ -101,7 +102,7 @@ private:
         s.SetCoefficients(b,-b,(pole-k)/(pole+k));
         return s;
     }
-    Section mMechanical{};
+    protocodus::dsp::filters::Biquad mMechanical{};
     protocodus::dsp::filters::OnePoleSection mVent{},mInput{},mOutput{};
     double mRate=48000.,mSensitivity=1.;
 };

@@ -14,16 +14,22 @@ class RoomDelay {
 public:
     void Allocate(double maxRate, double seconds) {
         mData.assign(static_cast<size_t>(Ceil(maxRate * seconds)) + 4, 0.0f);
+        mFilled = 0;
     }
     void Configure(double rate, double seconds) {
+        if (mData.empty()) { mLength = mIndex = mFilled = 0; return; }
         mLength = Clamp(static_cast<int>(rate * seconds), 1, static_cast<int>(mData.size()));
         Reset();
     }
-    void Reset() { std::fill(mData.begin(), mData.begin() + mLength, 0.0f); mIndex = 0; }
-    float Read() const { return mData[mIndex]; }
+    void Reset() { mIndex = 0; mFilled = 0; }
+    float Read() const {
+        return (mLength > 0 && mFilled >= mLength) ? mData[static_cast<size_t>(mIndex)] : 0.0f;
+    }
     void Write(float x) {
-        mData[mIndex] = FlushTiny(x);
+        if (mLength <= 0 || mData.empty()) return;
+        mData[static_cast<size_t>(mIndex)] = FlushTiny(x);
         if (++mIndex == mLength) mIndex = 0;
+        if (mFilled < mLength) ++mFilled;
     }
     float Process(float x) { const float y = Read(); Write(x); return y; }
     float Allpass(float x, float g) {
@@ -32,13 +38,16 @@ public:
         return y;
     }
     float Tap(float fraction) const {
-        int index = mIndex - Clamp(static_cast<int>(mLength*fraction), 1, mLength);
+        if (mLength <= 0 || mData.empty()) return 0.0f;
+        const int ago = Clamp(static_cast<int>(mLength * fraction), 1, mLength);
+        if (ago > mFilled) return 0.0f;
+        int index = mIndex - ago;
         if (index < 0) index += mLength;
-        return mData[index];
+        return mData[static_cast<size_t>(index)];
     }
 private:
     std::vector<float> mData;
-    int mLength = 0, mIndex = 0;
+    int mLength = 0, mIndex = 0, mFilled = 0;
 };
 
 // Compact chamber: a hard-walled echo chamber, denser and darker than the wood
