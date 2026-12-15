@@ -1301,12 +1301,19 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
             mBuzzFilter[1].SetCoefficients({});
         }
         const double notchHz = Min(f0, 0.2 * fs);
-        const auto notch = protocodus::dsp::filters::DesignButterworth(
-            protocodus::dsp::filters::IirResponse::BandStop, 1, fs, notchHz, notchHz / 1.5);
-        if (notch.valid && notch.numSections >= 1)
-            mBuzzFilter[2].SetCoefficients(notch.sections[0]);
-        else
-            mBuzzFilter[2].SetCoefficients({});
+        const double w0 = kTwoPiD * notchHz / fs;
+        double sinW0 = 0.0, cosW0 = 1.0;
+        SinCos(w0, sinW0, cosW0);
+        const double alpha = sinW0 / (2.0 * 1.5);
+        const double invA0 = 1.0 / (1.0 + alpha);
+        const double b1 = -2.0 * cosW0 * invA0;
+        protocodus::dsp::filters::Biquad notch;
+        notch.b0 = invA0;
+        notch.b1 = b1;
+        notch.b2 = invA0;
+        notch.a1 = b1;
+        notch.a2 = (1.0 - alpha) * invA0;
+        mBuzzFilter[2].SetCoefficients(notch);
         if (!isRestrike)
             for (auto& section : mBuzzFilter) section.Clear();
     }

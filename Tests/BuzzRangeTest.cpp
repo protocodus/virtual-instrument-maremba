@@ -1,12 +1,18 @@
 // The normalized Buzz property retains its storage and automation contract,
 // while all voice-entry paths use 70% of the former physical response.
 #include "MarembaEngine.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <iostream>
 
 namespace maremba {
 struct MarembaVoiceTestAccess {
+    static double Fundamental(const MarembaVoice& voice) { return voice.mF0; }
+    static const protocodus::dsp::filters::Biquad& BuzzFilter(const MarembaVoice& voice, int index) {
+        return voice.mBuzzFilter[index];
+    }
     static bool Mapping(const MarembaVoice& voice, float knob) {
         const double physical = static_cast<double>(0.7f * knob);
         if (voice.mModel == EMarimbaModel::KalimbaArtisan) {
@@ -63,8 +69,65 @@ struct MarembaEngineTestAccess {
 };
 } // namespace maremba
 
-int main() {
+int VerifyBuzzFilters() {
     int failures = 0;
+    constexpr double kTwoPi = 6.28318530717958647692;
+    const auto biquadMag = [](const protocodus::dsp::filters::Biquad& b, double hz, double fs) {
+        const double w = kTwoPi * hz / fs;
+        const std::complex<double> zInv = std::exp(std::complex<double>(0.0, -w));
+        const std::complex<double> zInv2 = zInv * zInv;
+        const std::complex<double> num = b.b0 + b.b1 * zInv + b.b2 * zInv2;
+        const std::complex<double> den = 1.0 + b.a1 * zInv + b.a2 * zInv2;
+        return std::abs(num / den);
+    };
+    for (double rate : {44100., 48000., 88200., 96000., 192000.}) {
+        for (int model : {0, 1, 2}) {
+            for (int note : {36, 48, 60, 72, 84, 96}) {
+                maremba::MarembaVoice voice;
+                maremba::FastPRNG random(123);
+                voice.Trigger(note, 0.8f, maremba::EMarimbaModel(model), 0.5f, 0.5f, 0.0f, 0.5f,
+                              1.0f, 0.5f, 0.0f, 0.0f, rate, random, 0.0f, 0.0f, 1, 0.0f);
+                const double f0 = maremba::MarembaVoiceTestAccess::Fundamental(voice);
+                const double notchHz = std::min(f0, 0.2 * rate);
+                const auto& notch = maremba::MarembaVoiceTestAccess::BuzzFilter(voice, 2);
+                const double notchMag = biquadMag(notch, notchHz, rate);
+                const double notchDb = 20.0 * std::log10(std::max(notchMag, 1.0e-15));
+                if (!std::isfinite(notchDb) || notchDb >= -60.0) {
+                    ++failures;
+                    std::cerr << "FAIL buzz notch magnitude rate=" << rate << " model=" << model
+                              << " note=" << note << " notchHz=" << notchHz << " db=" << notchDb << '\n';
+                }
+                const double geomCenterMag = biquadMag(notch, std::sqrt(8.0 / 9.0) * notchHz, rate);
+                const double geomCenterDb = 20.0 * std::log10(std::max(geomCenterMag, 1.0e-15));
+                if (!std::isfinite(geomCenterDb) || geomCenterDb <= -18.0 || notchDb >= geomCenterDb - 40.0) {
+                    ++failures;
+                    std::cerr << "FAIL buzz notch shifted to geometric center rate=" << rate
+                              << " notchDb=" << notchDb << " geomDb=" << geomCenterDb << '\n';
+                }
+                const double dcMag = biquadMag(notch, 0.0, rate);
+                const double nyqMag = biquadMag(notch, 0.5 * rate, rate);
+                if (std::abs(dcMag - 1.0) > 1.0e-8 || std::abs(nyqMag - 1.0) > 1.0e-8) {
+                    ++failures;
+                    std::cerr << "FAIL buzz notch passband rate=" << rate << " dc=" << dcMag
+                              << " nyq=" << nyqMag << '\n';
+                }
+                const double corner = std::min(std::max(1.5 * f0, 350.0), 0.2 * rate);
+                const double hpMag = biquadMag(maremba::MarembaVoiceTestAccess::BuzzFilter(voice, 0), corner, rate)
+                                   * biquadMag(maremba::MarembaVoiceTestAccess::BuzzFilter(voice, 1), corner, rate);
+                const double hpDb = 20.0 * std::log10(std::max(hpMag, 1.0e-15));
+                if (!std::isfinite(hpDb) || std::abs(hpDb + 3.0102999566) > 0.05) {
+                    ++failures;
+                    std::cerr << "FAIL buzz hpf corner rate=" << rate << " corner=" << corner
+                              << " db=" << hpDb << '\n';
+                }
+            }
+        }
+    }
+    return failures;
+}
+
+int main() {
+    int failures = VerifyBuzzFilters();
     const auto check = [&](bool ok, const char* message, int model) {
         if (!ok) { ++failures; std::cerr << "FAIL model=" << model << ' ' << message << '\n'; }
     };
