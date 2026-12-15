@@ -8,6 +8,7 @@
 #include "KalimbaBody.h"
 #include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Math/Complex.h"
+#include "ProtocodusDSP/Math/Simd.h"
 #include <algorithm>
 #include <initializer_list>
 
@@ -577,6 +578,22 @@ void MarembaVoice::TuneOnResonator() {
     const double length = target < kTwoPiD * 130.8 ? 1.0 : 0.3;
     const double hann = kTwoPiD / length;
     const double span = target * (Exp2(60.0 / 1200.0) - 1.0);
+    // Precompute the 21 equally-spaced coarse-grid phasors once per TuneOnResonator
+    // call via symmetric recurrence from i = 0 (at most 10 complex multiplies -> < 2e-15).
+    Complex gridTurn[21];
+    {
+        const Complex centerTurn = protocodus::dsp::math::Polar(1.0, -target * length);
+        const Complex stepTurn = protocodus::dsp::math::Polar(1.0, -(span / 10.0) * length);
+        const Complex invStepTurn(stepTurn.Real(), -stepTurn.Imag());
+        gridTurn[10] = centerTurn;
+        Complex up = centerTurn, down = centerTurn;
+        for (int i = 1; i <= 10; ++i) {
+            up = up * stepTurn;
+            down = down * invStepTurn;
+            gridTurn[10 + i] = up;
+            gridTurn[10 - i] = down;
+        }
+    }
     const auto heard = [&](double bar) {
         Complex lambda[2];
         modes(bar, lambda);
@@ -593,8 +610,7 @@ void MarembaVoice::TuneOnResonator() {
         // The Hann window's transform, 0.5/b - 0.25/(b + ih) - 0.25/(b - ih),
         // in one reciprocal: 0.5 h^2 / (b (b^2 + h^2)).
         const double halfHann2 = 0.5 * hann * hann;
-        const auto power = [&](double omega) {
-            const Complex turn = protocodus::dsp::math::Polar(1.0, -omega * length);
+        const auto powerWithTurn = [&](double omega, Complex turn) {
             Complex sum = 0.0;
             for (int k = 0; k < 2; ++k) {
                 const Complex base = lambda[k] - Complex(0.0, omega);
@@ -604,10 +620,13 @@ void MarembaVoice::TuneOnResonator() {
             }
             return protocodus::dsp::math::Norm(sum);
         };
+        const auto power = [&](double omega) {
+            return powerWithTurn(omega, protocodus::dsp::math::Polar(1.0, -omega * length));
+        };
         double best = target, bestPower = -1.0;
         for (int i = -10; i <= 10; ++i) {
             const double omega = target + span * i / 10.0;
-            const double p = power(omega);
+            const double p = powerWithTurn(omega, gridTurn[i + 10]);
             if (p > bestPower) { bestPower = p; best = omega; }
         }
         double lo = best - span / 10.0, hi = best + span / 10.0;
@@ -789,17 +808,26 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
     }
     const auto geometry = mTine ? GetModalRadiationGeometry(model, f0)
                                 : GetModalRadiationGeometry(model, f0, key.lengthM, key.widthM);
-    const ModalRadiationSetup radiation = PrepareModalRadiation(geometry);
-    const CapturePoint source = CaptureSourcePosition(model, noteNumber);
-    const auto earPoint = [&](int channel) {
-        const auto ear = CloseEar(channel);
-        // A key's long axis is scene Y; its local origin is its near end.
-        return ModalRadiationPoint{.5 * geometry.length + ear.y - source.y,
-                                   ear.x - source.x, ear.z - source.z};
+    // Defer the 4x64x2 path-distance preparations until an upper mode actually
+    // misses both the voice restrike and engine radiation caches.
+    ModalRadiationSetup radiation{};
+    ModalRadiationSetup ears{};
+    bool radiationPrepared = false;
+    const auto ensureRadiationPrepared = [&]() {
+        if (radiationPrepared) return;
+        radiation = PrepareModalRadiation(geometry);
+        const CapturePoint source = CaptureSourcePosition(model, noteNumber);
+        const auto earPoint = [&](int channel) {
+            const auto ear = CloseEar(channel);
+            // A key's long axis is scene Y; its local origin is its near end.
+            return ModalRadiationPoint{.5 * geometry.length + ear.y - source.y,
+                                       ear.x - source.x, ear.z - source.z};
+        };
+        ears = ModalRadiationSetup{PrepareModalRadiationPaths(geometry, earPoint(0)),
+                                   PrepareModalRadiationPaths(geometry, earPoint(1)),
+                                   geometry.closeStrength, geometry.closeStrength};
+        radiationPrepared = true;
     };
-    const ModalRadiationSetup ears{PrepareModalRadiationPaths(geometry, earPoint(0)),
-                                  PrepareModalRadiationPaths(geometry, earPoint(1)),
-                                  geometry.closeStrength, geometry.closeStrength};
     // A bar's finite radiating face, relative to this model's calibrated C4
     // key. This changes acoustic readout only, not contact energy, mounting
     // forces, cavity exchange or pickup strain. Tines sound through the box.
@@ -873,7 +901,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
             };
             shapeAtContact = FootprintAverage(shape,
                                               spatialPosition, footprint);
-            if (project)
+            if (project && m > 0)
                 for (int k = 0; k < kRadiationNodes; ++k) nodeShapes[k] = shape(kModalRadiationNodes[k].x);
         } else {
             alpha = kPiD * fm * LossFactor(material, fm);
@@ -889,7 +917,7 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
             // Under a muffling hand.
             mHandShape[m] = FootprintMeanSquare([&key, m](double x) { return BarShape(key, m, x); },
                                                 kHandCentre, kHandSpanM / Max(key.lengthM, 0.05));
-            if (project)
+            if (project && m > 0)
                 for (int k = 0; k < kRadiationNodes; ++k) nodeShapes[k] = BarShape(key, m, kModalRadiationNodes[k].x);
         }
         const double t60 = Min(6.907755 * decayScale / Max(alpha, 1.0e-6), kMaxT60Seconds);
@@ -905,8 +933,14 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
 
         const double omegaSeconds = kTwoPiD * fm;
         if (project) {
-            mRadiation[m] = ComputeModalRadiation(m, fm, radiation, nodeShapes);
-            mEarRadiation[m] = ComputeModalRadiation(m, fm, ears, nodeShapes);
+            if (m > 0) {
+                ensureRadiationPrepared();
+                mRadiation[m] = ComputeModalRadiation(m, fm, radiation, nodeShapes);
+                mEarRadiation[m] = ComputeModalRadiation(m, fm, ears, nodeShapes);
+            } else {
+                mRadiation[m] = ModalRadiationReadout{};
+                mEarRadiation[m] = ModalRadiationReadout{};
+            }
             mRadiationHz[m] = fm;
             if (cache) {
                 if (!cacheValid) {
@@ -1601,28 +1635,56 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
     double earLeft = 0.0, earRight = 0.0;
     // These choices are constant for this sample. Dispatch once so the
     // modal pass does not repeat them for each independently ringing mode.
+    const int numModes = mNumModes;
     const auto renderModes = [&](auto predictedTag, auto tineTag, auto earsTag) {
-        for (int m = 0; m < mNumModes; ++m) {
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
+        using dsp_math::Double2;
+        Double2 accClose = Double2::Splat(0.0);
+        Double2 accFar = Double2::Splat(0.0);
+        Double2 accEarL = Double2::Splat(0.0);
+        Double2 accEarR = Double2::Splat(0.0);
+#endif
+        for (int m = 0; m < numModes; ++m) {
             ModeState& mode = mModes[m];
-            if (mode.idle && impulse == 0.0) continue;
-            const double free = decltype(predictedTag)::value ? predicted[m]
-                : mode.idle ? 0.0 : mode.c * mode.y1 - mode.s * mode.y2;
-            const double y = free + mode.force * impulse;
-            mode.y2 = mode.y1;
+            const bool wasIdle = mode.idle;
+            if (wasIdle) {
+                if (impulse == 0.0) continue;
+                mode.idle = false;
+            }
+            const double y1Old = mode.y1;
+            double y = decltype(predictedTag)::value ? predicted[m]
+                : wasIdle ? 0.0 : mode.c * y1Old - mode.s * mode.y2;
+            if (impulse != 0.0) y += mode.force * impulse;
+            mode.y2 = y1Old;
             mode.y1 = y;
-            mode.idle = false;
             // Both coordinates describe the same post-force oscillator state.
             // Reading the new displacement with the old, free quadrature would
             // give the spatial field a rate-dependent phase error during contact.
             // The impulse's quadrature contribution is proportional to F*dt;
             // it vanishes with the timestep rather than creating a 1/dt spike.
-            const double quadrature = (mode.r * mode.y2 - y * mode.cosW) * mode.invSin;
-            barClose += mRadiation[m].close.Read(y, quadrature) * mRadiationGain[m];
-            barFar += mRadiation[m].far.Read(y, quadrature) * mRadiationGain[m];
+            const double quadrature = (mode.r * y1Old - y * mode.cosW) * mode.invSin;
+            const double gain = mRadiationGain[m];
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
+            // ModalRadiationCoefficient stores {real, imag} contiguously; dot with
+            // {y*gain, -quadrature*gain} via one aligned-8 Double2::Load + MulAdd
+            // per readout (zero lane shuffles on both ARM64 NEON and x86_64 SSE2).
+            const Double2 yq = Double2::Of(y, -quadrature) * Double2::Splat(gain);
+            const ModalRadiationReadout& rad = mRadiation[m];
+            accClose = MulAdd(accClose, Double2::Load(&rad.close.real), yq);
+            accFar   = MulAdd(accFar,   Double2::Load(&rad.far.real),   yq);
             if constexpr (decltype(earsTag)::value) {
-                earLeft += mEarRadiation[m].close.Read(y, quadrature) * mRadiationGain[m];
-                earRight += mEarRadiation[m].far.Read(y, quadrature) * mRadiationGain[m];
+                const ModalRadiationReadout& ear = mEarRadiation[m];
+                accEarL = MulAdd(accEarL, Double2::Load(&ear.close.real), yq);
+                accEarR = MulAdd(accEarR, Double2::Load(&ear.far.real),   yq);
             }
+#else
+            barClose += mRadiation[m].close.Read(y, quadrature) * gain;
+            barFar += mRadiation[m].far.Read(y, quadrature) * gain;
+            if constexpr (decltype(earsTag)::value) {
+                earLeft += mEarRadiation[m].close.Read(y, quadrature) * gain;
+                earRight += mEarRadiation[m].far.Read(y, quadrature) * gain;
+            }
+#endif
             if constexpr (decltype(tineTag)::value) {
                 bridge += y * mBridgeGain[m];
             } else {
@@ -1630,13 +1692,20 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
                 surfaceStrain += y * mSurfaceStrainGain[m];
             }
         }
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
+        barClose = accClose[0] + accClose[1];
+        barFar = accFar[0] + accFar[1];
+        if constexpr (decltype(earsTag)::value) {
+            earLeft = accEarL[0] + accEarL[1];
+            earRight = accEarR[0] + accEarR[1];
+        }
+#endif
     };
     if (predictedReady) {
         if (mTine) {
             if (outEars) renderModes(std::true_type{}, std::true_type{}, std::true_type{});
             else renderModes(std::true_type{}, std::true_type{}, std::false_type{});
-        }
-        else {
+        } else {
             if (outEars) renderModes(std::true_type{}, std::false_type{}, std::true_type{});
             else renderModes(std::true_type{}, std::false_type{}, std::false_type{});
         }
@@ -1644,8 +1713,7 @@ bool MarembaVoice::ProcessSample(float& outClose, float& outFar, float& outPiezo
         if (mTine) {
             if (outEars) renderModes(std::false_type{}, std::true_type{}, std::true_type{});
             else renderModes(std::false_type{}, std::true_type{}, std::false_type{});
-        }
-        else {
+        } else {
             if (outEars) renderModes(std::false_type{}, std::false_type{}, std::true_type{});
             else renderModes(std::false_type{}, std::false_type{}, std::false_type{});
         }

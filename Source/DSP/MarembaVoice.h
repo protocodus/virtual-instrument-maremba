@@ -144,9 +144,10 @@ private:
         double y2 = 0.0;
         double c = 0.0;       // 2 * r * cos(w)
         double s = 0.0;       // r^2
-        // Keep the eight audio-rate fields together in one 64-byte span.
+        // Keep the audio-rate fields (including idle) in one 64-byte span.
         double r = 0.0;
         double cosW = 1.0, invSin = 0.0;
+        bool idle = false;    // decayed below -300 dB and not driven: skipped
         double force = 0.0;   // state per newton-second at the contact point
         double omega = 0.0;   // pole angle at the trigger-time tuning
         double w = 0.0;       // pole angle currently in c (tuning and bend applied)
@@ -154,8 +155,8 @@ private:
         double sinW = 0.0; // cached sin(w): for DirectResonatorEnergy without per-call sin
         double contact = 0.0; // mode shape at the contact (footprint-averaged)
         double toDisplacement = 0.0; // physical displacement per unit state
-        bool idle = false;    // decayed below -300 dB and not driven: skipped
     };
+    static_assert(alignof(ModeState) <= 8, "ModeState must stay 8-byte aligned for Rack");
 
     void SetModeCoefficients(ModeState& mode, double omega) const;
     void RetuneMode(ModeState& mode, double omega) const;
