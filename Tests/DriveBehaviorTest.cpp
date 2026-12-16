@@ -152,46 +152,75 @@ void spectra(double rate) {
     }
 }
 
-double averageTarget(double newest, double prior, double oldest, float drive) {
-    // Drive is second-order ADAA (Docs/decisions.md, 2026-12-10), so the
-    // state check holds it to that definition: the static curve averaged under a
-    // triangular kernel that peaks at the prior input and reaches zero at its
-    // neighbours, with the input drawn as straight lines between samples,
-    //   y = integral_0^1 t f(oldest + t (prior - oldest)) dt
-    //     + integral_0^1 (1 - t) f(prior + t (newest - prior)) dt.
-    // On a straight line f(x) = x this is (newest + 4 prior + oldest) / 6.
-    // Simpson integration of the static target is independent of the
-    // production closed-form antiderivatives and crosses both rounded rails.
-    constexpr int intervals = 2048;
-    double sum = 0;
-    for (int i = 0; i <= intervals; ++i) {
-        const double t = static_cast<double>(i)/intervals;
-        const float rising = static_cast<float>(oldest+(prior-oldest)*t);
-        const float falling = static_cast<float>(prior+(newest-prior)*t);
-        const double weight = i == 0 || i == intervals ? 1 : i%2 ? 4 : 2;
-        sum += weight*(t*AnalogPreamp::ApplyDrive(rising,drive)
-                       + (1-t)*AnalogPreamp::ApplyDrive(falling,drive));
+double evalCubic4(double xm2, double xm1, double x0, double x1, double t) {
+    const double tm1 = t - 1.0, tp1 = t + 1.0, tm2 = t - 2.0;
+    const double wM1 = (-1.0 / 6.0) * t * tm1 * tm2;
+    const double w0 = 0.5 * tp1 * tm1 * tm2;
+    const double wP1 = -0.5 * tp1 * t * tm2;
+    const double wP2 = (1.0 / 6.0) * tp1 * t * tm1;
+    return wM1 * xm2 + w0 * xm1 + wP1 * x0 + wP2 * x1;
+}
+
+double averageTarget(double newest, double prior, double oldest, double oldest2, double oldest3, float drive, float prevDrive) {
+    // Drive uses PolyADAA (Cubic4 centered Lagrange + 4-pt Gauss-Legendre with a
+    // Bartlett kernel, 1-sample lookahead latency, no droop compensator):
+    //   y = integral_0^1 t f_{prevDrive}(p_prev(t)) dt + integral_0^1 (1 - t) f_{drive}(p_curr(t)) dt
+    // where p_prev interpolates [oldest3, oldest2, oldest, prior] over [0, 1] and
+    // p_curr interpolates [oldest2, oldest, prior, newest] over [0, 1].
+    constexpr double kNodes[4] = {
+        0.06943184420297371239, 0.33000947820757186760,
+        0.66999052179242813240, 0.93056815579702628761
+    };
+    constexpr double kWeights[4] = {
+        0.17392742256872692869, 0.32607257743127307131,
+        0.32607257743127307131, 0.17392742256872692869
+    };
+    double sum = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        const double t = kNodes[i];
+        const double prevVal = evalCubic4(oldest3, oldest2, oldest, prior, t);
+        const double currVal = evalCubic4(oldest2, oldest, prior, newest, t);
+        const double fPrev = static_cast<double>(AnalogPreamp::ApplyDrive(static_cast<float>(prevVal), prevDrive));
+        const double fCurr = static_cast<double>(AnalogPreamp::ApplyDrive(static_cast<float>(currVal), drive));
+        sum += kWeights[i] * (t * fPrev + (1.0 - t) * fCurr);
     }
-    return sum/(3*intervals);
+    return sum;
 }
 
 void stateAndAutomation(double rate) {
     context = "state rate="+std::to_string(rate);
     AnalogPreamp p; p.SetSampleRate(rate); p.Reset();
-    float previousOut = 0; double previousSaturation = 0, previousInput = 0, olderInput = 0;
+    float previousOut = 0; double previousSaturation = 0;
+    std::array<double, 4> hist{};
     // DcBlocker uses Nyquist-normalized double coefficients: y = 0.5*(1+r)*(x - x1) + r*y1.
     const double dcPole = std::exp(-2*pi*20/rate);
     const double dcGain = 0.5 * (1.0 + dcPole);
     const std::array<float,9> input = {.17f,-.13f,.08f,.19f,-.23f,.04f,0,0,.1f};
+    float prevDrive = .1f;
     for (size_t i = 0; i < input.size(); ++i) {
         const float drive = i < 3 ? .1f : i < 6 ? 1.f : .6f;
+        const float halfDrive = (i == 3) ? drive : prevDrive;
         float left,right; p.Process(input[i],0,drive,0,left,right);
         const double recovered = (left-dcPole*previousOut)/dcGain+previousSaturation;
         const double expected = i < 3 ? AnalogPreamp::ApplyDrive(input[i],drive)
-                                     : averageTarget(input[i],previousInput,olderInput,drive);
+                                     : averageTarget(input[i],hist[0],hist[1],hist[2],hist[3],drive,halfDrive);
         require(std::abs(recovered-expected) < 3e-6,
                 "live Drive resumes stale input history or disagrees with its averaged target");
-        previousOut=left; previousSaturation=recovered; olderInput=previousInput; previousInput=input[i];
+        previousOut=left; previousSaturation=recovered;
+        hist[3]=hist[2]; hist[2]=hist[1]; hist[1]=hist[0]; hist[0]=input[i];
+        prevDrive = drive;
+    }
+
+    // Zero 0/0 singularity: constant DC and near-identical adjacent samples stay clean and finite.
+    {
+        p.Reset();
+        float l0 = 0.f, r0 = 0.f;
+        for (int i = 0; i < 16; ++i) {
+            const float dc = (i & 1) ? 0.25f : (0.25f + 1e-12f);
+            p.Process(dc, dc, 1.0f, 0.0f, l0, r0);
+            require(std::isfinite(l0) && std::isfinite(r0) && l0 == r0,
+                    "constant/near-identical samples trigger 0/0 singularity or stereo mismatch");
+        }
     }
 
     const auto sequence = [rate](AnalogPreamp& preamp) {
@@ -212,7 +241,13 @@ void stateAndAutomation(double rate) {
 
     for (float drive : {0.f,.1f,1.f}) {
         p.Reset(); float left,right; p.Process(.01f,0,drive,0,left,right);
-        require(left>0 && right==0,"Drive added fixed onset latency");
+        if (drive <= .1f) {
+            require(left>0 && right==0,"Clean Drive added unexpected onset latency");
+        } else {
+            // Active PolyADAA Cubic4 has 1-sample lookahead latency (centered on x[n-1]).
+            float left1 = 0.f; p.Process(0.f,0,drive,0,left1,right);
+            require(left1>0 && right==0,"Active Drive failed 1-sample lookahead onset");
+        }
     }
     // At a constant input, a gradual knob sweep cannot hide a waveform edge.
     p.Reset(); float prior=0,unused; double largestStep=0;

@@ -108,29 +108,46 @@ private:
 class HallRoom {
 public:
     void Allocate(double maxRate) {
-        for (size_t i=0;i<mInput.size();++i) mInput[i].Allocate(maxRate,kInputTimes[i]);
+        int delays[kInputStages]{};
+        protocodus::dsp::filters::ComplementaryLattice<kInputStages>::GeometricDelays(
+            kInputLongestSec * maxRate, kInputRatio, kInputStages, delays);
+        const size_t cap = protocodus::dsp::filters::ComplementaryLattice<kInputStages>::RequiredSamples(
+            delays, kInputStages) + kInputStages;
+        mInputMemory.assign(cap, 0.0f);
         for (size_t i=0;i<mTank.size();++i) mTank[i].Allocate(maxRate,kTankTimes[i]);
     }
     void SetSampleRate(double rate) {
-        for (size_t i=0;i<mInput.size();++i) mInput[i].Configure(rate,kInputTimes[i]);
+        int delays[kInputStages]{};
+        protocodus::dsp::filters::ComplementaryLattice<kInputStages>::GeometricDelays(
+            kInputLongestSec * rate, kInputRatio, kInputStages, delays);
+        const size_t req = protocodus::dsp::filters::ComplementaryLattice<kInputStages>::RequiredSamples(
+            delays, kInputStages);
+        if (!mInputMemory.empty() && req <= mInputMemory.size())
+            mInputLattice.Prepare(delays, kInputStages);
+        else
+            mInputLattice.Prepare(nullptr, 0);
         for (size_t i=0;i<mTank.size();++i) mTank[i].Configure(rate,kTankTimes[i]);
         mAlpha = static_cast<float>(1.0-Exp(-kTwoPiD*3600.0/rate));
         mBand.SetSampleRate(kBandwidthHz, rate);
         Reset();
     }
     void Reset() {
-        for (auto& d:mInput) d.Reset();
+        mInputLattice.Reset();
         for (auto& d:mTank) d.Reset();
         mBand.Reset();
         mLastL=mLastR=mDampL=mDampR=0;
         mFlushCount=0;
     }
+    bool IsInputLatticeSilent() const { return mInputLattice.IsSilent(); }
+    std::int64_t InputLatticeSpan() const { return mInputLattice.Span(); }
     void Process(float in, float& left, float& right) {
         float x=mBand.Process(RoomExcitation(in));
         if (++mFlushCount==FeedbackNetwork::kFlushPeriod) { mFlushCount=0; mBand.FlushStates(); }
-        for (size_t i=0;i<mInput.size();++i) x=mInput[i].Allpass(x,i<2?.65f:.55f);
-        float l=mTank[0].Allpass(x+.55f*mLastR,-.62f);
-        float r=mTank[4].Allpass(x+.55f*mLastL,-.62f);
+        float diffL=0.0f, diffR=0.0f;
+        mInputLattice.ProcessMono(x, diffL, diffR, mInputMemory.empty() ? nullptr : mInputMemory.data());
+        constexpr float kSqrt2 = 1.41421356237309504880f;
+        float l=mTank[0].Allpass(kSqrt2*diffL+.55f*mLastR,-.62f);
+        float r=mTank[4].Allpass(kSqrt2*diffR+.55f*mLastL,-.62f);
         l=mTank[1].Process(l); r=mTank[5].Process(r);
         mDampL=FlushTiny(mDampL+mAlpha*(l-mDampL));
         mDampR=FlushTiny(mDampR+mAlpha*(r-mDampR));
@@ -141,9 +158,14 @@ public:
     }
 private:
     static constexpr double kBandwidthHz=12000.0;
-    static constexpr double kInputTimes[4]={.00477,.00360,.01273,.00930};
+    static constexpr int kInputStages = 10;
+    static constexpr double kInputLongestSec = 0.018;
+    static constexpr double kInputRatio = 0.55;
     static constexpr double kTankTimes[8]={.0271,.0727,.0433,.0893,.0331,.0877,.0667,.1061};
-    std::array<RoomDelay,4> mInput;
+    protocodus::dsp::filters::ComplementaryLattice<kInputStages> mInputLattice{};
+    static_assert(alignof(protocodus::dsp::filters::ComplementaryLattice<kInputStages>) <= 8,
+                  "ComplementaryLattice must not require >8-byte alignment (phdsp64)");
+    std::vector<float> mInputMemory;
     std::array<RoomDelay,8> mTank;
     RoomBandLimit mBand;
     float mAlpha=0,mLastL=0,mLastR=0,mDampL=0,mDampR=0;

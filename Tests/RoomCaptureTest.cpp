@@ -1,5 +1,6 @@
 // Independent arrival, propagation, room-energy and lifecycle contracts for the
 // declared synthetic microphone scene. No limiter hides the capture response.
+#include "RoomAlgorithms.h"
 #include "RoomCapture.h"
 #include <array>
 #include <algorithm>
@@ -15,6 +16,7 @@
 namespace maremba {
 struct RoomCaptureTestAccess {
     static int HistorySpan(const RoomCapture& room){return room.mSpan;}
+    static NetworkVoicing Voicing(int type){return RoomCapture::Voicing(type);}
     static void Pressure(RoomCapture& room,const float* input,int count,float& left,float& right){room.ProcessPressure(input,count,left,right);}
 };
 }
@@ -257,5 +259,48 @@ void realtime(){
     }
     countAllocations=false;require(allocations==0,"room allocates on realtime paths");
 }
+void latticeSilenceGate(){
+    constexpr double rate=48000;
+    {
+        FeedbackNetwork fn;
+        const auto v=RoomCaptureTestAccess::Voicing(0);
+        fn.memory.assign(fn.Layout(v,rate),0.f);
+        fn.SetSampleRate(v,rate,false,12345u);
+        require(fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice not silent after SetSampleRate");
+        const auto span=fn.InputLatticeSpan();
+        require(span>0,"FeedbackNetwork input lattice span should be positive");
+        float l=0,r=0;
+        fn.Process(1.f,l,r);
+        require(!fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice still silent after impulse");
+        for(std::int64_t i=0;i<span-1;++i)fn.Process(0.f,l,r);
+        require(!fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice re-entered silence prematurely");
+        fn.Process(0.f,l,r);
+        require(fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice failed to re-enter silence after Span()");
+        fn.Process(1.f,l,r);
+        require(!fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice silent after second impulse");
+        fn.Reset();
+        require(fn.IsInputLatticeSilent(),"FeedbackNetwork Reset() failed O(1) silence restoration");
+    }
+    {
+        HallRoom hall;
+        hall.Allocate(rate);
+        hall.SetSampleRate(rate);
+        require(hall.IsInputLatticeSilent(),"HallRoom input lattice not silent after SetSampleRate");
+        const auto span=hall.InputLatticeSpan();
+        require(span>0,"HallRoom input lattice span should be positive");
+        float l=0,r=0;
+        hall.Process(1.f,l,r);
+        require(!hall.IsInputLatticeSilent(),"HallRoom input lattice still silent after impulse");
+        for(std::int64_t i=0;i<span-1;++i)hall.Process(0.f,l,r);
+        require(!hall.IsInputLatticeSilent(),"HallRoom input lattice re-entered silence prematurely");
+        // RoomBandLimit is an IIR pre-filter ahead of mInputLattice, so drain it first.
+        for(std::int64_t i=0;i<span+2048;++i)hall.Process(0.f,l,r);
+        require(hall.IsInputLatticeSilent(),"HallRoom input lattice failed to re-enter silence after band decay + Span()");
+        hall.Process(1.f,l,r);
+        require(!hall.IsInputLatticeSilent(),"HallRoom input lattice silent after second impulse");
+        hall.Reset();
+        require(hall.IsInputLatticeSilent(),"HallRoom Reset() failed O(1) silence restoration");
+    }
 }
-int main(){fractionalTiming();geometry();arrivals();linearAndSpatial();dormantSourceSuperposition();roomEnergy();microphoneIntegration();realtime();std::cout<<"RoomCaptureTest PASSED checks="<<checks<<'\n';}
+}
+int main(){fractionalTiming();geometry();arrivals();linearAndSpatial();dormantSourceSuperposition();roomEnergy();microphoneIntegration();realtime();latticeSilenceGate();std::cout<<"RoomCaptureTest PASSED checks="<<checks<<'\n';}

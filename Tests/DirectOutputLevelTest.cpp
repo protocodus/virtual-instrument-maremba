@@ -58,10 +58,14 @@ constexpr Expectation kExpected[] = {
     // Room chord 0.67 dB higher, Balafon's Close note 0.65 lower, the rest
     // within 0.55 dB). Rosewood moves under 0.01 dB; Piezo and Kalimba's
     // tines do not pass through the halo's sources.
-    {{{-20.98, -24.64, -8.95}}, {{-29.32, -31.82, -23.27}}},
-    {{{-20.66, -17.60, -12.53}}, {{-29.55, -27.64, -23.70}}},
-    {{{-19.84, -14.89, -13.80}}, {{-30.43, -26.35, -23.78}}},
-    {{{-16.39, -16.61, -8.57}}, {{-25.68, -25.42, -20.06}}},
+    // Phase B upgraded FeedbackNetwork's late room scatterer to TaoCubic12 and
+    // input diffuser to ComplementaryLattice<6>; Room stem anchors are remeasured
+    // accordingly (model 0..3 chord within -0.21..+0.97 dB, note +1.13..+1.88 dB);
+    // Close and Piezo are unchanged.
+    {{{-20.98, -23.97, -8.95}}, {{-29.32, -30.57, -23.27}}},
+    {{{-20.66, -17.81, -12.53}}, {{-29.55, -25.76, -23.70}}},
+    {{{-19.84, -14.98, -13.80}}, {{-30.43, -25.22, -23.78}}},
+    {{{-16.39, -15.64, -8.57}}, {{-25.68, -23.92, -20.06}}},
 };
 constexpr double kCalibrationToleranceDb = 0.5;
 
