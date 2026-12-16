@@ -36,8 +36,7 @@ jobs:
       - name: Install Ninja, JUCE Linux dependencies and the Python check packages
         run: |
           python3 -m pip install --disable-pip-version-check $PYTHON_PACKAGES
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          ./scripts/apt-install.sh \
             ninja-build pkg-config \
             libasound2-dev \
             libfreetype-dev libfontconfig1-dev \
@@ -207,9 +206,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Ninja
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ninja-build
+        run: ./scripts/apt-install.sh ninja-build
 
       # The Python checks exercise generators, not the engine's memory safety.
       - name: Configure instrumented DSP and tests

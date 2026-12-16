@@ -38,9 +38,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Ninja
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build
+        run: ./scripts/apt-install.sh ninja-build
 
       - name: Build the renderer and run the audio tier
         run: |
@@ -146,8 +144,7 @@ jobs:
       - name: Install JUCE Linux dependencies and the Python check packages
         run: |
           python3 -m pip install --disable-pip-version-check $PYTHON_PACKAGES
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          ./scripts/apt-install.sh \
             ninja-build pkg-config \
             libasound2-dev \
             libfreetype-dev libfontconfig1-dev \
@@ -230,8 +227,7 @@ jobs:
 
       - name: Build the harness under ASan + UBSan
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ninja-build
+          ./scripts/apt-install.sh ninja-build
           cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DMAREMBA_BUILD_PLUGIN=OFF -DMAREMBA_BUILD_FUZZER=ON -DBUILD_TESTING=OFF
@@ -274,8 +270,7 @@ jobs:
 
       - name: Build the matrix
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ninja-build
+          ./scripts/apt-install.sh ninja-build
           cmake -S . -B build-dsp -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DMAREMBA_BUILD_PLUGIN=OFF -DBUILD_TESTING=ON
           cmake --build build-dsp --parallel --target MarembaParameterMatrix

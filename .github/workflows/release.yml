@@ -125,8 +125,7 @@ jobs:
       - name: Install JUCE Linux dependencies and the Python check packages
         run: |
           python3 -m pip install --disable-pip-version-check $PYTHON_PACKAGES
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          ./scripts/apt-install.sh \
             ninja-build pkg-config \
             libasound2-dev \
             libfreetype-dev libfontconfig1-dev \
