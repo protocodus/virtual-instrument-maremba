@@ -2310,8 +2310,7 @@ void TestDirectOutMatchesMain()
         const double dcGain = 0.5*(1.0+pole);
         double previousIn = 0.0, previousOut = 0.0;
         for (size_t i = 0; i < r.size(); ++i) {
-            // AnalogPreamp adds a constant 2-sample delay across Drive (bypass included).
-            const double close = i >= 2 ? r.ch[kCloseL][i - 2] / kCloseStemTrim : 0.0;
+            const double close = r.ch[kCloseL][i] / kCloseStemTrim;
             const double expected = dcGain*(close-previousIn)+pole*previousOut;
             previousIn = close; previousOut = expected;
             const double d = r.ch[kMainL][i] / (mainCalibrationGain * volumeGain) - expected;
@@ -2580,11 +2579,10 @@ void TestWidthAndRoomImage()
         for (int channel = kCloseL; channel < kNumChannels; ++channel)
             CHECK(r.ch[channel] == mono.ch[channel], "width changes direct capture " << channel);
         for (size_t i = 0; i < r.size(); ++i) {
-            // AnalogPreamp adds a constant 2-sample delay across Drive (bypass included).
-            const double closeL = i >= 2 ? r.ch[kCloseL][i - 2]/MarembaEngine::kCloseStemTrim : 0.0;
-            const double closeR = i >= 2 ? r.ch[kCloseR][i - 2]/MarembaEngine::kCloseStemTrim : 0.0;
-            const double roomL = i >= 2 ? r.ch[kFarL][i - 2]/MarembaEngine::kRoomStemTrim : 0.0;
-            const double roomR = i >= 2 ? r.ch[kFarR][i - 2]/MarembaEngine::kRoomStemTrim : 0.0;
+            const double closeL = r.ch[kCloseL][i]/MarembaEngine::kCloseStemTrim;
+            const double closeR = r.ch[kCloseR][i]/MarembaEngine::kCloseStemTrim;
+            const double roomL = r.ch[kFarL][i]/MarembaEngine::kRoomStemTrim;
+            const double roomR = r.ch[kFarR][i]/MarembaEngine::kRoomStemTrim;
             const double mid = .5*(p.closeLevel*(closeL+closeR)+roomL+roomR);
             const double side = .5*(p.closeLevel*(closeR-closeL)*width
                                    +(roomR-roomL)*std::min(width,1.0f));

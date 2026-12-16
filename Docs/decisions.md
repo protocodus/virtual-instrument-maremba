@@ -207,35 +207,7 @@ host-rate stage only, which would keep the sound and cut the 4x and 8x cost;
 that remains open. 1x, where every factory preset ships, bypasses the
 decimators and is unchanged.
 
-## 1.6.14 — Wave 2 PolyADAA residual preamp (`AnalogPreamp.h`)
-
-What changed: `Source/DSP/AnalogPreamp.h` replaced plain second-order ADAA
-(`CubicRailAdaa2`) with `ProtocodusDSP::waveshapers::PolyAdaaShaper` (`Cubic4`
-Lagrange interpolation + `Gauss4` Gauss-Legendre quadrature, Bartlett kernel,
-`useDroopCompensation = false`) applied to the **nonlinear residual only**:
-`clean + drive.wet * PolyAdaa((DriveCurve(u * gain + kDriveBias) - kDriveBiasOutput) * comp - u * cleanGain)`,
-with `clean = mHist[2] * drive.cleanGain` (5-sample input history `mHist[5]`
-for 4-sample warm-up plus exact 2-sample center alignment in both bypass and
-active paths).
-
-Why this form over plain `Adaa2`:
-- **0-droop flat small-signal passband in the onset blend:** keeping
-  `useDroopCompensation = false` avoids lifting Nyquist aliases, while keeping
-  the linear `u * cleanGain` path on a constant 2-sample delay (`mHist[2]`)
-  eliminates both the −21 dB `fs/4` comb notch in the Drive 0.10–0.22 onset
-  blend and latency steps when crossing Drive 0.10.
-- **Zero `0/0` singularity:** Gauss-Legendre quadrature never divides by
-  `x[n] - x[n-1]`, eliminating numerical cancellation on constant DC or
-  near-identical adjacent samples without threshold fallbacks.
-- **Full alias suppression:** Cubic4 reconstruction with Bartlett integration
-  and no droop compensation preserves strong Nyquist fold-back suppression
-  across 44.1/48/96 kHz without lifting upper aliases.
-- **Silence-safe `FlushTiny()`:** `FlushTiny()` resets `mDriveShaper` only
-  when `IsSilent()` is true and zeroes `mHist` only when all five entries are
-  below `kTinyState`, leaving active Drive audio bit-identical across
-  16-frame `ControlTick()` boundaries.
-
-## 1.6.14 — Wave 2 Room diffuser & scatterer (`AcousticRoom.h`)
+## 1.6.13 — Wave 2 Room diffuser & scatterer (`AcousticRoom.h`)
 
 What changed: `FeedbackNetwork` in `Source/DSP/AcousticRoom.h` replaced the
 three series Schroeder IIR input allpasses and Householder/Hadamard mixer with
@@ -261,6 +233,3 @@ Why the `DirectOutputLevelTest` Room stem peak anchors moved:
   `-30.17` to `-29.85` vs `-29.87..-29.75 dB`), and RT60 is unchanged
   (`TaoCubic12` is orthogonal to `2e-16`), so unit tap gain `1.0` is retained
   and `Tests/DirectOutputLevelTest.cpp` Room anchors are re-pinned accordingly.
-
- 1x, where every factory preset ships, bypasses the
-decimators and is unchanged.

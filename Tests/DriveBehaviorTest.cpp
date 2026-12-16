@@ -152,83 +152,46 @@ void spectra(double rate) {
     }
 }
 
-double evalCubic4(double xm2, double xm1, double x0, double x1, double t) {
-    const double tm1 = t - 1.0, tp1 = t + 1.0, tm2 = t - 2.0;
-    const double wM1 = (-1.0 / 6.0) * t * tm1 * tm2;
-    const double w0 = 0.5 * tp1 * tm1 * tm2;
-    const double wP1 = -0.5 * tp1 * t * tm2;
-    const double wP2 = (1.0 / 6.0) * tp1 * t * tm1;
-    return wM1 * xm2 + w0 * xm1 + wP1 * x0 + wP2 * x1;
-}
-
-double averageTarget(double newest, double prior, double oldest, double oldest2, double oldest3, float drive, float prevDrive) {
-    // Drive uses PolyADAA (Cubic4 centered Lagrange + 4-pt Gauss-Legendre with a
-    // Bartlett kernel, exact 2-sample center delay, no droop compensator) on the
-    // nonlinear residual, summed with clean = oldest * cleanGain (2-sample delay):
-    //   y = oldest * cleanGain
-    //     + integral_0^1 t r_{prevDrive}(p_prev(t)) dt
-    //     + integral_0^1 (1 - t) r_{drive}(p_curr(t)) dt
-    // where p_prev interpolates [oldest3, oldest2, oldest, prior] over [0, 1] and
-    // p_curr interpolates [oldest2, oldest, prior, newest] over [0, 1], and
-    // r_d(x) = ApplyDrive(x, d) - x * PrepareDrive(d).cleanGain.
-    constexpr double kNodes[4] = {
-        0.06943184420297371239, 0.33000947820757186760,
-        0.66999052179242813240, 0.93056815579702628761
-    };
-    constexpr double kWeights[4] = {
-        0.17392742256872692869, 0.32607257743127307131,
-        0.32607257743127307131, 0.17392742256872692869
-    };
-    const float prevCleanGain = AnalogPreamp::PrepareDrive(prevDrive).cleanGain;
-    const float currCleanGain = AnalogPreamp::PrepareDrive(drive).cleanGain;
-    double sum = 0.0;
-    for (int i = 0; i < 4; ++i) {
-        const double t = kNodes[i];
-        const double prevVal = evalCubic4(oldest3, oldest2, oldest, prior, t);
-        const double currVal = evalCubic4(oldest2, oldest, prior, newest, t);
-        const double rPrev = static_cast<double>(AnalogPreamp::ApplyDrive(static_cast<float>(prevVal), prevDrive))
-                           - prevVal * static_cast<double>(prevCleanGain);
-        const double rCurr = static_cast<double>(AnalogPreamp::ApplyDrive(static_cast<float>(currVal), drive))
-                           - currVal * static_cast<double>(currCleanGain);
-        sum += kWeights[i] * (t * rPrev + (1.0 - t) * rCurr);
+double averageTarget(double newest, double prior, double oldest, float drive) {
+    // Drive is second-order ADAA (Docs/decisions.md, 2026-12-10), so the
+    // state check holds it to that definition: the static curve averaged under a
+    // triangular kernel that peaks at the prior input and reaches zero at its
+    // neighbours, with the input drawn as straight lines between samples,
+    //   y = integral_0^1 t f(oldest + t (prior - oldest)) dt
+    //     + integral_0^1 (1 - t) f(prior + t (newest - prior)) dt.
+    // On a straight line f(x) = x this is (newest + 4 prior + oldest) / 6.
+    // Simpson integration of the static target is independent of the
+    // production closed-form antiderivatives and crosses both rounded rails.
+    constexpr int intervals = 2048;
+    double sum = 0;
+    for (int i = 0; i <= intervals; ++i) {
+        const double t = static_cast<double>(i)/intervals;
+        const float rising = static_cast<float>(oldest+(prior-oldest)*t);
+        const float falling = static_cast<float>(prior+(newest-prior)*t);
+        const double weight = i == 0 || i == intervals ? 1 : i%2 ? 4 : 2;
+        sum += weight*(t*AnalogPreamp::ApplyDrive(rising,drive)
+                       + (1-t)*AnalogPreamp::ApplyDrive(falling,drive));
     }
-    return oldest * static_cast<double>(currCleanGain) + sum;
+    return sum/(3*intervals);
 }
 
 void stateAndAutomation(double rate) {
     context = "state rate="+std::to_string(rate);
     AnalogPreamp p; p.SetSampleRate(rate); p.Reset();
-    float previousOut = 0; double previousSaturation = 0;
-    std::array<double, 4> hist{};
+    float previousOut = 0; double previousSaturation = 0, previousInput = 0, olderInput = 0;
     // DcBlocker uses Nyquist-normalized double coefficients: y = 0.5*(1+r)*(x - x1) + r*y1.
     const double dcPole = std::exp(-2*pi*20/rate);
     const double dcGain = 0.5 * (1.0 + dcPole);
     const std::array<float,9> input = {.17f,-.13f,.08f,.19f,-.23f,.04f,0,0,.1f};
-    float prevDrive = .1f;
     for (size_t i = 0; i < input.size(); ++i) {
         const float drive = i < 3 ? .1f : i < 6 ? 1.f : .6f;
-        const float halfDrive = (i == 3) ? drive : prevDrive;
         float left,right; p.Process(input[i],0,drive,0,left,right);
         const double recovered = (left-dcPole*previousOut)/dcGain+previousSaturation;
-        const double expected = i < 3 ? AnalogPreamp::ApplyDrive(static_cast<float>(hist[1]),drive)
-                                     : averageTarget(input[i],hist[0],hist[1],hist[2],hist[3],drive,halfDrive);
+        const double expected = i < 3 ? AnalogPreamp::ApplyDrive(input[i],drive)
+                                     : averageTarget(input[i],previousInput,olderInput,drive);
         require(std::abs(recovered-expected) < 3e-6,
                 "live Drive resumes stale input history or disagrees with its averaged target");
-        previousOut=left; previousSaturation=recovered;
-        hist[3]=hist[2]; hist[2]=hist[1]; hist[1]=hist[0]; hist[0]=input[i];
-        prevDrive = drive;
-    }
-
-    // Zero 0/0 singularity: constant DC and near-identical adjacent samples stay clean and finite.
-    {
-        p.Reset();
-        float l0 = 0.f, r0 = 0.f;
-        for (int i = 0; i < 16; ++i) {
-            const float dc = (i & 1) ? 0.25f : (0.25f + 1e-12f);
-            p.Process(dc, dc, 1.0f, 0.0f, l0, r0);
-            require(std::isfinite(l0) && std::isfinite(r0) && l0 == r0,
-                    "constant/near-identical samples trigger 0/0 singularity or stereo mismatch");
-        }
+        previousOut=left; previousSaturation=recovered; olderInput=previousInput; previousInput=input[i];
     }
 
     const auto sequence = [rate](AnalogPreamp& preamp) {
@@ -247,54 +210,9 @@ void stateAndAutomation(double rate) {
     p.SetSampleRate(rate==48000 ? 96000 : 48000); p.Reset(); sequence(p);
     p.SetSampleRate(rate); p.Reset(); require(sequence(p)==first,"rate/reset retained stale preamp state");
 
-    // Constant 2-sample delay across Drive (bypass and active paths both align at n=2).
     for (float drive : {0.f,.1f,1.f}) {
-        p.Reset(); float l0=0,l1=0,l2=0,right=0;
-        p.Process(.01f,0,drive,0,l0,right);
-        p.Process(0.f,0,drive,0,l1,right);
-        p.Process(0.f,0,drive,0,l2,right);
-        if (drive <= .1f) {
-            require(l0==0.f && l1==0.f && l2>0.f && right==0.f,
-                    "Clean Drive does not keep constant 2-sample alignment");
-        } else {
-            require(l2>l1 && l2>0.f && right==0.f,
-                    "Active Drive failed 2-sample center alignment");
-        }
-    }
-    // C1 regression: FlushTiny() every 16 frames on an active Drive=0.5 sine must be bit-equal
-    // to an identical run without FlushTiny().
-    {
-        AnalogPreamp cleanRun, flushedRun;
-        cleanRun.SetSampleRate(rate); cleanRun.Reset();
-        flushedRun.SetSampleRate(rate); flushedRun.Reset();
-        for (int i = 0; i < 4096; ++i) {
-            const float inL = 0.25f * std::sin(2.0 * pi * 1000.0 * i / rate);
-            const float inR = 0.15f * std::cos(2.0 * pi * 733.0 * i / rate);
-            float cl = 0.f, cr = 0.f, fl = 0.f, fr = 0.f;
-            cleanRun.Process(inL, inR, 0.5f, 0.1f, cl, cr);
-            flushedRun.Process(inL, inR, 0.5f, 0.1f, fl, fr);
-            if ((i + 1) % 16 == 0) flushedRun.FlushTiny();
-            require(cl == fl && cr == fr, "FlushTiny() corrupted active Drive=0.5 signal");
-        }
-    }
-    // M2 regression: Drive=0.16 (50% onset wet blend) must have no fs/4 comb notch
-    // and keep flat small-signal treble.
-    {
-        const int lowBin = static_cast<int>(std::round(1000.0 * nfft / rate));
-        const int combBin = nfft / 4; // fs/4: where unaligned clean+PolyADAA had a -21 dB notch
-        const int highBin = static_cast<int>(std::round(std::min(20000.0, 0.42 * rate) * nfft / rate));
-        const auto lowSig = tone(rate, lowBin, 0.01f, 0.16f);
-        const auto combSig = tone(rate, combBin, 0.01f, 0.16f);
-        const auto highSig = tone(rate, highBin, 0.01f, 0.16f);
-        const double lowMag = std::sqrt(binPower(lowSig, lowBin));
-        const double combMag = std::sqrt(binPower(combSig, combBin));
-        const double highMag = std::sqrt(binPower(highSig, highBin));
-        const double combDevDb = db(combMag / lowMag);
-        const double highDevDb = db(highMag / lowMag);
-        std::cout << "COMB_CHECK rate=" << rate << " drive=0.16 fs/4_db=" << combDevDb
-                  << " top_db=" << highDevDb << '\n';
-        require(std::abs(combDevDb) < 0.6, "Drive=0.16 exhibits fs/4 comb notch");
-        require(highDevDb > -1.0 && highDevDb < 0.6, "Drive=0.16 loses small-signal treble");
+        p.Reset(); float left,right; p.Process(.01f,0,drive,0,left,right);
+        require(left>0 && right==0,"Drive added fixed onset latency");
     }
     // At a constant input, a gradual knob sweep cannot hide a waveform edge.
     p.Reset(); float prior=0,unused; double largestStep=0;

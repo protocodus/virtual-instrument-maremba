@@ -3,7 +3,6 @@
 #include "DspMath.h"
 #include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
-#include "ProtocodusDSP/Waveshapers/PolyAdaa.h"
 #include "ProtocodusDSP/Waveshapers/SoftClip.h"
 #include <initializer_list>
 
@@ -12,7 +11,6 @@ namespace maremba {
 class AnalogPreamp {
 public:
     AnalogPreamp() {
-        ConfigureDriveShaper();
         SetSampleRate(kReferenceRate);
         Reset();
     }
@@ -21,10 +19,8 @@ public:
         mDcBlockerL.Reset();
         mDcBlockerR.Reset();
         mTiltLowL = mTiltLowR = 0.0f;
-        mDriveShaper.Reset();
-        mBypassActive = true;
-        for (int i = 0; i < 5; ++i)
-            mHistL[i] = mHistR[i] = 0.0f;
+        mPreviousDriveL = mPreviousDriveR = 0.0f;
+        mPrevious2DriveL = mPrevious2DriveR = 0.0f;
         mCachedDrive = -1.0f;
         mDriveCoefficients = {};
         mCachedWarmth = 2.0f;
@@ -47,21 +43,9 @@ public:
     void FlushTiny() {
         mDcBlockerL.Flush(kTinyState);
         mDcBlockerR.Flush(kTinyState);
-        for (float* x : { &mTiltLowL, &mTiltLowR }) {
+        for (float* x : { &mTiltLowL, &mTiltLowR, &mPreviousDriveL, &mPreviousDriveR,
+                          &mPrevious2DriveL, &mPrevious2DriveR }) {
             if (FastAbs(*x) < kTinyState) *x = 0.0f;
-        }
-        if (mDriveShaper.IsSilent())
-            mDriveShaper.Reset();
-        bool histTiny = true;
-        for (int i = 0; i < 5; ++i) {
-            if (!(FastAbs(mHistL[i]) < kTinyState && FastAbs(mHistR[i]) < kTinyState)) {
-                histTiny = false;
-                break;
-            }
-        }
-        if (histTiny) {
-            for (int i = 0; i < 5; ++i)
-                mHistL[i] = mHistR[i] = 0.0f;
         }
     }
 
@@ -70,11 +54,9 @@ public:
         for (double x : { mDcBlockerL.x1, mDcBlockerL.y1, mDcBlockerR.x1, mDcBlockerR.y1 }) {
             if (IsSubnormal(x)) return false;
         }
-        for (float x : { mTiltLowL, mTiltLowR }) {
+        for (float x : { mTiltLowL, mTiltLowR, mPreviousDriveL, mPreviousDriveR,
+                         mPrevious2DriveL, mPrevious2DriveR }) {
             if (IsSubnormal(x)) return false;
-        }
-        for (int i = 0; i < 5; ++i) {
-            if (IsSubnormal(mHistL[i]) || IsSubnormal(mHistR[i])) return false;
         }
         return true;
     }
@@ -123,9 +105,7 @@ public:
     }
 
     // Drive follows the complete Close/Room/Piezo mix. The direct captures
-    // never enter this stage. Constant 2-sample delay across Drive (bypass and
-    // active paths both align to the Bartlett PolyADAA center at x[n-2]).
-    // DC removal and the existing Warmth tilt follow.
+    // never enter this stage. DC removal and the existing Warmth tilt follow.
     void Process(float inL, float inR, float drive, float warmth, float& outL, float& outR) {
         if (drive != mCachedDrive) {
             mDriveCoefficients = PrepareDrive(drive);
@@ -133,10 +113,8 @@ public:
         }
         // DC Blocker (20 Hz). Runs continuously, so toggling the drive never
         // resumes from a stale state.
-        double satInL = 0.0, satInR = 0.0;
-        ProcessDrivePair(inL, inR, satInL, satInR);
-        float satL = static_cast<float>(mDcBlockerL.Process(satInL));
-        float satR = static_cast<float>(mDcBlockerR.Process(satInR));
+        float satL = static_cast<float>(mDcBlockerL.Process(ProcessDrive(inL, mPreviousDriveL, mPrevious2DriveL)));
+        float satR = static_cast<float>(mDcBlockerR.Process(ProcessDrive(inR, mPreviousDriveR, mPrevious2DriveR)));
 
         // 2. Transparent Baxandall / Tilt Tone Filter (flat at warmth = 0.0).
         // The low band tracks continuously so re-enabling the tilt is click-free.
@@ -161,79 +139,39 @@ private:
     static constexpr double kDriveBiasOutput = static_cast<double>(kDriveBias)
         - static_cast<double>(kDriveBias) * kDriveBias * kDriveBias / 3.0;
 
-    // A C1 soft clipper, delegated to ProtocodusDSP::waveshapers::CubicRailAdaa2::Curve
-    // with its nonlinear residual integrated via PolyAdaaShaper (Cubic4 + Gauss4,
-    // Bartlett kernel, no droop compensation) so clean and wet share an exact
-    // 2-sample delay and Drive 0.10-0.22 has no comb notch or small-signal droop.
+    // A C1 soft clipper and its second-order ADAA triangular-kernel halves,
+    // delegated to ProtocodusDSP::waveshapers::CubicRailAdaa2.
     static double DriveCurve(double x) noexcept {
         return protocodus::dsp::waveshapers::CubicRailAdaa2::Curve(x);
     }
-    void ConfigureDriveShaper() noexcept {
-        protocodus::dsp::waveshapers::PolyAdaaConfig cfg;
-        cfg.order = protocodus::dsp::waveshapers::PolyAdaaOrder::Cubic4;
-        cfg.quadrature = protocodus::dsp::waveshapers::PolyAdaaQuadrature::Gauss4;
-        cfg.useBartlettKernel = true;
-        // Leave linear droop uncompensated: a droop compensator lifts aliases near Nyquist.
-        cfg.useDroopCompensation = false;
-        mDriveShaper.Configure(cfg);
+    static double FallingHalf(double p, double q) noexcept {
+        return protocodus::dsp::waveshapers::CubicRailAdaa2::FallingHalf(p, q);
     }
-    void ProcessDrivePair(float inL, float inR, double& outL, double& outR) noexcept {
+    static double RisingHalf(double p, double q) noexcept {
+        return protocodus::dsp::waveshapers::CubicRailAdaa2::RisingHalf(p, q);
+    }
+    float ProcessDrive(float sample, float& previous, float& previous2) {
+        const float prior = previous, prior2 = previous2;
+        previous2 = prior;
+        previous = sample; // Advance even in bypass, so live Drive starts warm.
         const auto& drive = mDriveCoefficients;
-        const float safeL = FastIsFinite(inL) ? inL : 0.0f;
-        const float safeR = FastIsFinite(inR) ? inR : 0.0f;
-        for (int i = 4; i > 0; --i) {
-            mHistL[i] = mHistL[i - 1];
-            mHistR[i] = mHistR[i - 1];
-        }
-        mHistL[0] = safeL;
-        mHistR[0] = safeR;
-
-        const double cleanGain = static_cast<double>(drive.cleanGain);
-        const double cleanL = static_cast<double>(mHistL[2]) * cleanGain;
-        const double cleanR = static_cast<double>(mHistR[2]) * cleanGain;
-
-        if (drive.bypass) {
-            if (!mBypassActive) {
-                mDriveShaper.Reset();
-                mBypassActive = true;
-            }
-            outL = cleanL;
-            outR = cleanR;
-            return;
-        }
-        const double gain = static_cast<double>(drive.gain);
-        const double comp = static_cast<double>(drive.compensation);
-        auto residualFn = [gain, comp, cleanGain](protocodus::dsp::math::Double2 x) noexcept {
-            return protocodus::dsp::math::Double2::Of(
-                (DriveCurve(x[0] * gain + kDriveBias) - kDriveBiasOutput) * comp - x[0] * cleanGain,
-                (DriveCurve(x[1] * gain + kDriveBias) - kDriveBiasOutput) * comp - x[1] * cleanGain);
-        };
-        if (mBypassActive) {
-            mBypassActive = false;
-            mDriveShaper.Reset();
-            if (mHistL[1] != 0.0f || mHistL[2] != 0.0f || mHistL[3] != 0.0f || mHistL[4] != 0.0f
-                || mHistR[1] != 0.0f || mHistR[2] != 0.0f || mHistR[3] != 0.0f || mHistR[4] != 0.0f) {
-                for (int i = 4; i >= 1; --i) {
-                    mDriveShaper.ProcessPair(
-                        protocodus::dsp::math::Double2::Of(mHistL[i], mHistR[i]), residualFn);
-                }
-            }
-        }
-        if (safeL == 0.0f && safeR == 0.0f && mDriveShaper.IsSilent()) {
-            outL = cleanL;
-            outR = cleanR;
-            return;
-        }
-        const protocodus::dsp::math::Double2 residual2 = mDriveShaper.ProcessPair(
-            protocodus::dsp::math::Double2::Of(safeL, safeR), residualFn);
-        outL = cleanL + drive.wet * residual2[0];
-        outR = cleanR + drive.wet * residual2[1];
+        if (drive.bypass) return sample * drive.cleanGain;
+        if (sample == 0.0f && prior == 0.0f && prior2 == 0.0f) return 0.0f;
+        const double a = static_cast<double>(sample) * drive.gain + kDriveBias;
+        const double b = static_cast<double>(prior) * drive.gain + kDriveBias;
+        const double c = static_cast<double>(prior2) * drive.gain + kDriveBias;
+        // Second-order antiderivative antialiasing (ADAA) centred on the
+        // prior sample: active Drive has one sample of delay; the exact clean
+        // region has none. No new fixed host latency is added. Its linear
+        // response, (1 + 4z^-1 + z^-2) / 6, is left uncompensated: a droop
+        // compensator would restore the top octave but lift the aliases near
+        // Nyquist with it (Docs/decisions.md, 2026-12-10).
+        const double wet = (RisingHalf(c, b) + FallingHalf(b, a) - kDriveBiasOutput) * drive.compensation;
+        const double clean = static_cast<double>(sample) * drive.cleanGain;
+        return static_cast<float>(clean + drive.wet * (wet - clean));
     }
-    protocodus::dsp::waveshapers::PolyAdaaShaper mDriveShaper{};
-    static_assert(alignof(protocodus::dsp::waveshapers::PolyAdaaShaper) <= 8,
-                  "PolyAdaaShaper must not require >8-byte alignment (phdsp64)");
-    float mHistL[5]{}, mHistR[5]{};
-    bool mBypassActive = true;
+    float mPreviousDriveL = 0.0f, mPreviousDriveR = 0.0f;
+    float mPrevious2DriveL = 0.0f, mPrevious2DriveR = 0.0f;
     float mCachedDrive = -1.0f;
     DriveCoefficients mDriveCoefficients;
 
