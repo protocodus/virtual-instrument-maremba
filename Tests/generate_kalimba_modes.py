@@ -92,10 +92,11 @@ def fem_roots(elements_per_free_span):
 
 
 def check_radiation_quadrature():
-    """Verify the 64-point Gauss-Legendre quadrature rule in ModalRadiation.h."""
-    path = ROOT/'Source/DSP/ModalRadiation.h'
+    """Verify the 64-point Gauss-Legendre rule that ModalRadiation.h takes from
+    ProtocodusDSP's SurfaceRadiation.h (kSurfaceRadiationTable, since 1.6.7)."""
+    path = ROOT/'External/ProtocodusDSP/Source/ProtocodusDSP/Modal/SurfaceRadiation.h'
     text = path.read_text()
-    begin = text.index('static constexpr ModalRadiationNode kModalRadiationNodes[kRadiationNodes] = {')
+    begin = text.index('inline constexpr SurfaceRadiationNode kSurfaceRadiationTable[kSurfaceRadiationNodes] = {')
     end = text.index('\n};', begin)
     lines = text[begin:end].splitlines()
     # High-precision reference on [0, 1]. Double-precision leggauss changed
