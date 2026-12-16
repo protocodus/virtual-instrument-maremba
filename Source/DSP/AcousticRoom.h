@@ -20,8 +20,8 @@ struct DecayProfile { double t125, t500, t4k, t10k; };
 // One room voicing of a FeedbackNetwork; every time is in seconds.
 struct NetworkVoicing {
     std::array<double, 12> lines;     // loop delays
-    std::array<double, 3> diffusers;  // series input allpasses
-    double diffusion;                 // allpass coefficient
+    std::array<double, 3> diffusers;  // reference diffuser times; longest sets input lattice span
+    double diffusion;                 // > 0 enables ComplementaryLattice (retires allpass coefficient & diffuser fractionalTiming)
     DecayProfile decay;
     bool loopDiffusion = false;        // short lossless allpasses inside each loop
 };
@@ -211,7 +211,8 @@ private:
 // count multiplies twelve-fold per pass and the tail turns noise-like within a
 // few passes. All decay comes from each line's absorption filter, whose dB loss
 // is proportional to the line length so that every mode at one frequency
-// decays at the same rate (Jot). Series allpasses diffuse the input first.
+// decays at the same rate (Jot). A power-complementary lattice diffuses the
+// input first.
 // The lines share one write position (each owns a span as long as the longest
 // line), which keeps the per-sample bookkeeping to a single counter. The delay
 // memory is owned here but reserved by the room's Allocate (sized by Layout);
@@ -219,7 +220,6 @@ private:
 class FeedbackNetwork {
 public:
     static constexpr int kLines = 12;
-    static constexpr int kDiffusers = 3;
     static constexpr int kLatticeStages = 6;
     static constexpr double kLatticeRatio = 0.5;
     static constexpr int kFlushPeriod = 32; // Process calls between FlushStates calls
@@ -298,7 +298,6 @@ public:
         } else {
             mInputLattice.Prepare(nullptr, 0);
         }
-        mDiffusion = static_cast<float>(voicing.diffusion);
         Reset();
     }
 
@@ -352,12 +351,14 @@ public:
         protocodus::dsp::math::TaoCubic12(v);
         left = static_cast<float>(v[2]);
         right = static_cast<float>(v[7]);
-        // Orthogonal Walsh input vectors balanced across panel-absorbing lines (i % 3 == 0),
-        // with matched tap gain (1.115) for diffA/diffB on both left and right so
-        // ComplementaryLattice split remains sample-rate invariant, paired with stride-11
-        // permutation + alternating polarity flip to break TaoCubic12 complex degeneracy.
-        static constexpr float kSignA[kLines] = {-1.f, -1.f,  1.f, -1.f, -1.f,  1.f,  1.f, -1.f,  1.f, -1.f,  1.f, -1.f};
-        static constexpr float kSignB[kLines] = { 1.f,  1.f,  1.f, -1.f,  1.f, -1.f,  1.f, -1.f,  1.f,  1.f, -1.f, -1.f};
+        // Non-redundant input vectors balanced across panel-absorbing lines (i % 3 == 0):
+        // unequal branch weights (+/-1.15 vs +/-0.823, preserving unit per-line power)
+        // keep all 2^6 = 64 ComplementaryLattice echoes active without cancelling stage 6,
+        // paired with stride-11 permutation + alternating polarity flip for TaoCubic12.
+        static constexpr float kA = 1.15f;
+        static constexpr float kB = 0.82310388f; // sqrt(2 - 1.15^2)
+        static constexpr float kSignA[kLines] = {-kA, -kA,  kA, -kA, -kA,  kA,  kA, -kA,  kA, -kA,  kA, -kA};
+        static constexpr float kSignB[kLines] = { kB,  kB,  kB, -kB,  kB, -kB,  kB, -kB,  kB,  kB, -kB, -kB};
         for (int i = 0; i < kLines; ++i) {
             const float signedIn = kSignA[i] * diffA + kSignB[i] * diffB;
             const int src = (i + 11) % kLines;
@@ -486,7 +487,6 @@ private:
     bool mLoopDiffusionEnabled = false;
     RoomScatterMotion mScatter;
     RoomScatterMotion::Coefficients mScatterCoefficients{};
-    float mDiffusion = 0.0f;
 };
 
 /**

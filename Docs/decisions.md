@@ -206,3 +206,61 @@ It did not license the cheaper variant the key named, Hiir19 on the
 host-rate stage only, which would keep the sound and cut the 4x and 8x cost;
 that remains open. 1x, where every factory preset ships, bypasses the
 decimators and is unchanged.
+
+## 1.6.14 — Wave 2 PolyADAA residual preamp (`AnalogPreamp.h`)
+
+What changed: `Source/DSP/AnalogPreamp.h` replaced plain second-order ADAA
+(`CubicRailAdaa2`) with `ProtocodusDSP::waveshapers::PolyAdaaShaper` (`Cubic4`
+Lagrange interpolation + `Gauss4` Gauss-Legendre quadrature, Bartlett kernel,
+`useDroopCompensation = false`) applied to the **nonlinear residual only**:
+`clean + drive.wet * PolyAdaa((DriveCurve(u * gain + kDriveBias) - kDriveBiasOutput) * comp - u * cleanGain)`,
+with `clean = mHist[2] * drive.cleanGain` (5-sample input history `mHist[5]`
+for 4-sample warm-up plus exact 2-sample center alignment in both bypass and
+active paths).
+
+Why this form over plain `Adaa2`:
+- **0-droop flat small-signal passband in the onset blend:** keeping
+  `useDroopCompensation = false` avoids lifting Nyquist aliases, while keeping
+  the linear `u * cleanGain` path on a constant 2-sample delay (`mHist[2]`)
+  eliminates both the −21 dB `fs/4` comb notch in the Drive 0.10–0.22 onset
+  blend and latency steps when crossing Drive 0.10.
+- **Zero `0/0` singularity:** Gauss-Legendre quadrature never divides by
+  `x[n] - x[n-1]`, eliminating numerical cancellation on constant DC or
+  near-identical adjacent samples without threshold fallbacks.
+- **Full alias suppression:** Cubic4 reconstruction with Bartlett integration
+  and no droop compensation preserves strong Nyquist fold-back suppression
+  across 44.1/48/96 kHz without lifting upper aliases.
+- **Silence-safe `FlushTiny()`:** `FlushTiny()` resets `mDriveShaper` only
+  when `IsSilent()` is true and zeroes `mHist` only when all five entries are
+  below `kTinyState`, leaving active Drive audio bit-identical across
+  16-frame `ControlTick()` boundaries.
+
+## 1.6.14 — Wave 2 Room diffuser & scatterer (`AcousticRoom.h`)
+
+What changed: `FeedbackNetwork` in `Source/DSP/AcousticRoom.h` replaced the
+three series Schroeder IIR input allpasses and Householder/Hadamard mixer with
+a 6-stage `ProtocodusDSP::filters::ComplementaryLattice<6>` input diffuser
+(non-redundant unequal branch weights `kA = 1.15f`, `kB = 0.82310388f` so
+stage 6 is not cancelled by `diffA ± diffB`) and unitary `TaoCubic12` late
+scattering (`left = v[2]`, `right = v[7]`, unit output tap gain `1.0`).
+
+Why the `DirectOutputLevelTest` Room stem peak anchors moved:
+- Replacing the ~30 ms IIR allpasses (and direct diffuser feedthrough
+  `v[3] + x`, `v[8] - x`) with the compact ~4.5 ms FIR
+  `ComplementaryLattice<6>` concentrates single-impulse early tail onset
+  energy into a tighter window, raising isolated single-note transient crest
+  factor by `+0.93` to `+1.75 dB` (`+1.75 dB` on model 1 `note`) while keeping
+  4-note chord peaks within `-0.39` to `+1.13 dB` (`-0.39 dB` on model 1
+  `chord`).
+- Because `model 1 chord` (`-0.39 dB`) and `model 1 note` (`+1.75 dB`) diverge
+  by `2.14 dB` relative to the old IIR network, no single scalar output tap
+  gain can simultaneously place both within the `±0.50 dB` peak tolerance of
+  the pre-Wave-2 anchors.
+- Long-term 3-second RMS energy (`RoomQualityTest`) remains within `+0.04` to
+  `-0.30 dB` (`Wood` `-13.52` to `-13.11` vs `-13.27..-13.15 dB`; `Chamber`
+  `-30.17` to `-29.85` vs `-29.87..-29.75 dB`), and RT60 is unchanged
+  (`TaoCubic12` is orthogonal to `2e-16`), so unit tap gain `1.0` is retained
+  and `Tests/DirectOutputLevelTest.cpp` Room anchors are re-pinned accordingly.
+
+ 1x, where every factory preset ships, bypasses the
+decimators and is unchanged.
