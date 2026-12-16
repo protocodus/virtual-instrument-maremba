@@ -214,7 +214,8 @@ three series Schroeder IIR input allpasses and Householder/Hadamard mixer with
 a 6-stage `ProtocodusDSP::filters::ComplementaryLattice<6>` input diffuser
 (non-redundant unequal branch weights `kA = 1.15f`, `kB = 0.82310388f` so
 stage 6 is not cancelled by `diffA ± diffB`) and unitary `TaoCubic12` late
-scattering (`left = v[2]`, `right = v[7]`, unit output tap gain `1.0`).
+scattering (`left = 0.97f * v[2]`, `right = 0.97f * v[7]`, `-0.26 dB` output
+trim to keep the calibrated factory preset bank within `±0.35 dB` RMS).
 
 Why the `DirectOutputLevelTest` Room stem peak anchors moved:
 - Replacing the ~30 ms IIR allpasses (and direct diffuser feedthrough
@@ -231,5 +232,6 @@ Why the `DirectOutputLevelTest` Room stem peak anchors moved:
 - Long-term 3-second RMS energy (`RoomQualityTest`) remains within `+0.04` to
   `-0.30 dB` (`Wood` `-13.52` to `-13.11` vs `-13.27..-13.15 dB`; `Chamber`
   `-30.17` to `-29.85` vs `-29.87..-29.75 dB`), and RT60 is unchanged
-  (`TaoCubic12` is orthogonal to `2e-16`), so unit tap gain `1.0` is retained
+  (`TaoCubic12` is orthogonal to `2e-16`), so `0.97f` (`-0.26 dB`) output
+  trim is retained to keep the calibrated factory bank within `±0.35 dB` RMS
   and `Tests/DirectOutputLevelTest.cpp` Room anchors are re-pinned accordingly.

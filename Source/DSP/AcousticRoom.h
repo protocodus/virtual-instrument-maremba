@@ -292,11 +292,11 @@ public:
             const size_t req = protocodus::dsp::filters::ComplementaryLattice<kLatticeStages>::RequiredSamples(
                 delays, kLatticeStages);
             if (req <= static_cast<size_t>(mDiffuserSpan))
-                mInputLattice.Prepare(delays, kLatticeStages);
+                mInputLattice.SetGeometric(maxDiffuserSec * rate, kLatticeRatio, kLatticeStages);
             else
-                mInputLattice.Prepare(nullptr, 0);
+                mInputLattice.SetGeometric(1.0, 0.5, 0);
         } else {
-            mInputLattice.Prepare(nullptr, 0);
+            mInputLattice.SetGeometric(1.0, 0.5, 0);
         }
         Reset();
     }
@@ -349,8 +349,8 @@ public:
         for (int i = 0; i < kLines; ++i)
             v[i] = static_cast<double>(absorbed[i]);
         protocodus::dsp::math::TaoCubic12(v);
-        left = static_cast<float>(v[2]);
-        right = static_cast<float>(v[7]);
+        left = 0.97f * static_cast<float>(v[2]);
+        right = 0.97f * static_cast<float>(v[7]);
         // Non-redundant input vectors balanced across panel-absorbing lines (i % 3 == 0):
         // unequal branch weights (+/-1.15 vs +/-0.823, preserving unit per-line power)
         // keep all 2^6 = 64 ComplementaryLattice echoes active without cancelling stage 6,

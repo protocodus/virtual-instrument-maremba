@@ -123,9 +123,9 @@ public:
         const size_t req = protocodus::dsp::filters::ComplementaryLattice<kInputStages>::RequiredSamples(
             delays, kInputStages);
         if (!mInputMemory.empty() && req <= mInputMemory.size())
-            mInputLattice.Prepare(delays, kInputStages);
+            mInputLattice.SetGeometric(kInputLongestSec * rate, kInputRatio, kInputStages);
         else
-            mInputLattice.Prepare(nullptr, 0);
+            mInputLattice.SetGeometric(1.0, 0.5, 0);
         for (size_t i=0;i<mTank.size();++i) mTank[i].Configure(rate,kTankTimes[i]);
         mAlpha = static_cast<float>(1.0-Exp(-kTwoPiD*3600.0/rate));
         mBand.SetSampleRate(kBandwidthHz, rate);
