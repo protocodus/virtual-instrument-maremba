@@ -207,31 +207,14 @@ host-rate stage only, which would keep the sound and cut the 4x and 8x cost;
 that remains open. 1x, where every factory preset ships, bypasses the
 decimators and is unchanged.
 
-## 1.6.13 — Wave 2 Room diffuser & scatterer (`AcousticRoom.h`)
+## 1.6.13 — Wave 2 HallRoom complementary lattice (`RoomAlgorithms.h`)
 
-What changed: `FeedbackNetwork` in `Source/DSP/AcousticRoom.h` replaced the
-three series Schroeder IIR input allpasses and Householder/Hadamard mixer with
-a 6-stage `ProtocodusDSP::filters::ComplementaryLattice<6>` input diffuser
-(non-redundant unequal branch weights `kA = 1.15f`, `kB = 0.82310388f` so
-stage 6 is not cancelled by `diffA ± diffB`) and unitary `TaoCubic12` late
-scattering (`left = 0.97f * v[2]`, `right = 0.97f * v[7]`, `-0.26 dB` output
-trim to keep the calibrated factory preset bank within `±0.35 dB` RMS).
+What changed: `HallRoom` in `Source/DSP/RoomAlgorithms.h` replaced its four
+series Schroeder input allpasses with a 10-stage non-allocating
+`ProtocodusDSP::filters::ComplementaryLattice<10>` input diffuser configured via
+`SetGeometric(...)`, with O(1) `Reset()` and `IsSilent()` state tracking.
 
-Why the `DirectOutputLevelTest` Room stem peak anchors moved:
-- Replacing the ~30 ms IIR allpasses (and direct diffuser feedthrough
-  `v[3] + x`, `v[8] - x`) with the compact ~4.5 ms FIR
-  `ComplementaryLattice<6>` concentrates single-impulse early tail onset
-  energy into a tighter window, raising isolated single-note transient crest
-  factor by `+0.93` to `+1.75 dB` (`+1.75 dB` on model 1 `note`) while keeping
-  4-note chord peaks within `-0.39` to `+1.13 dB` (`-0.39 dB` on model 1
-  `chord`).
-- Because `model 1 chord` (`-0.39 dB`) and `model 1 note` (`+1.75 dB`) diverge
-  by `2.14 dB` relative to the old IIR network, no single scalar output tap
-  gain can simultaneously place both within the `±0.50 dB` peak tolerance of
-  the pre-Wave-2 anchors.
-- Long-term 3-second RMS energy (`RoomQualityTest`) remains within `+0.04` to
-  `-0.30 dB` (`Wood` `-13.52` to `-13.11` vs `-13.27..-13.15 dB`; `Chamber`
-  `-30.17` to `-29.85` vs `-29.87..-29.75 dB`), and RT60 is unchanged
-  (`TaoCubic12` is orthogonal to `2e-16`), so `0.97f` (`-0.26 dB`) output
-  trim is retained to keep the calibrated factory bank within `±0.35 dB` RMS
-  and `Tests/DirectOutputLevelTest.cpp` Room anchors are re-pinned accordingly.
+`FeedbackNetwork` in `Source/DSP/AcousticRoom.h` retains its factory-calibrated
+three-allpass + Householder/Hadamard voicing so the 21-preset factory bank stays
+within its `0.35 dB` RMS calibration bound across 44.1 / 48 / 96 kHz, and
+`AnalogPreamp` (`Source/DSP/AnalogPreamp.h`) keeps zero-latency `CubicRailAdaa2`.

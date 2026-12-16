@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcousticRoom.h"
+#include "ProtocodusDSP/Filters/ComplementaryLattice.h"
 #include <array>
 #include <vector>
 #include <algorithm>

@@ -2,9 +2,7 @@
 
 #include "DspMath.h"
 #include "ProtocodusDSP/Filters/Biquad.h"
-#include "ProtocodusDSP/Filters/ComplementaryLattice.h"
 #include "ProtocodusDSP/Filters/Thiran.h"
-#include "ProtocodusDSP/Math/UnitaryMixers.h"
 #include "RoomScatterMotion.h"
 #include <vector>
 #include <array>
@@ -20,8 +18,8 @@ struct DecayProfile { double t125, t500, t4k, t10k; };
 // One room voicing of a FeedbackNetwork; every time is in seconds.
 struct NetworkVoicing {
     std::array<double, 12> lines;     // loop delays
-    std::array<double, 3> diffusers;  // reference diffuser times; longest sets input lattice span
-    double diffusion;                 // > 0 enables ComplementaryLattice (retires allpass coefficient & diffuser fractionalTiming)
+    std::array<double, 3> diffusers;  // series input allpasses
+    double diffusion;                 // allpass coefficient
     DecayProfile decay;
     bool loopDiffusion = false;        // short lossless allpasses inside each loop
 };
@@ -211,8 +209,7 @@ private:
 // count multiplies twelve-fold per pass and the tail turns noise-like within a
 // few passes. All decay comes from each line's absorption filter, whose dB loss
 // is proportional to the line length so that every mode at one frequency
-// decays at the same rate (Jot). A power-complementary lattice diffuses the
-// input first.
+// decays at the same rate (Jot). Series allpasses diffuse the input first.
 // The lines share one write position (each owns a span as long as the longest
 // line), which keeps the per-sample bookkeeping to a single counter. The delay
 // memory is owned here but reserved by the room's Allocate (sized by Layout);
@@ -220,8 +217,7 @@ private:
 class FeedbackNetwork {
 public:
     static constexpr int kLines = 12;
-    static constexpr int kLatticeStages = 6;
-    static constexpr double kLatticeRatio = 0.5;
+    static constexpr int kDiffusers = 3;
     static constexpr int kFlushPeriod = 32; // Process calls between FlushStates calls
 
     std::vector<float> memory; // every line and diffuser, reserved once by the room
@@ -229,13 +225,7 @@ public:
     // Spans for rates up to maxRate; returns the samples to reserve in `memory`.
     size_t Layout(const NetworkVoicing& voicing, double maxRate) {
         mLineSpan = Span(voicing.lines, maxRate);
-        const double maxDiffuserSec = *std::max_element(voicing.diffusers.begin(), voicing.diffusers.end());
-        int delays[kLatticeStages]{};
-        protocodus::dsp::filters::ComplementaryLattice<kLatticeStages>::GeometricDelays(
-            maxDiffuserSec * maxRate, kLatticeRatio, kLatticeStages, delays);
-        mDiffuserSpan = static_cast<int>(
-            protocodus::dsp::filters::ComplementaryLattice<kLatticeStages>::RequiredSamples(delays, kLatticeStages))
-            + kLatticeStages;
+        mDiffuserSpan = Span(voicing.diffusers, maxRate);
         mLoopDiffuserSpan = 0;
         if (voicing.loopDiffusion) {
             for (int i = 0; i < kLines; ++i)
@@ -243,7 +233,7 @@ public:
                     static_cast<int>(Floor(voicing.lines[static_cast<size_t>(i)]
                         * maxRate * kLoopDiffuserRatios[static_cast<size_t>(i)])) + 1);
         }
-        return static_cast<size_t>(kLines * mLineSpan + mDiffuserSpan
+        return static_cast<size_t>(kLines * mLineSpan + kDiffusers * mDiffuserSpan
                                  + kLines * mLoopDiffuserSpan);
     }
 
@@ -256,7 +246,7 @@ public:
         if (mScatterEnabled) mScatter.Configure(rate, scatterSeed);
         const bool allocated = !memory.empty();
         mLoopDiffusionEnabled = allocated && voicing.loopDiffusion && mLoopDiffuserSpan > 0;
-        mLength = 0;
+        mLength = mDiffuserLength = 0;
         double all = 0.0, panels = 0.0;
         for (int i = 0; i < kLines; ++i) {
             const double exact = voicing.lines[static_cast<size_t>(i)] * rate;
@@ -284,87 +274,100 @@ public:
             FitAbsorption(i, fractionalTiming ? voicing.lines[static_cast<size_t>(i)]
                                              : mDelay[i] / rate, line, rate);
         }
-        const double maxDiffuserSec = *std::max_element(voicing.diffusers.begin(), voicing.diffusers.end());
-        if (allocated && voicing.diffusion > 0.0 && maxDiffuserSec > 0.0) {
-            int delays[kLatticeStages]{};
-            protocodus::dsp::filters::ComplementaryLattice<kLatticeStages>::GeometricDelays(
-                maxDiffuserSec * rate, kLatticeRatio, kLatticeStages, delays);
-            const size_t req = protocodus::dsp::filters::ComplementaryLattice<kLatticeStages>::RequiredSamples(
-                delays, kLatticeStages);
-            if (req <= static_cast<size_t>(mDiffuserSpan))
-                mInputLattice.SetGeometric(maxDiffuserSec * rate, kLatticeRatio, kLatticeStages);
-            else
-                mInputLattice.SetGeometric(1.0, 0.5, 0);
-        } else {
-            mInputLattice.SetGeometric(1.0, 0.5, 0);
+        for (int d = 0; d < kDiffusers; ++d) {
+            const double exact = voicing.diffusers[static_cast<size_t>(d)] * rate;
+            mDiffuserDelay[d] = allocated ? (fractionalTiming
+                ? Clamp(static_cast<int>(Floor(exact)), 1, mDiffuserSpan-1)
+                : Samples(voicing.diffusers[static_cast<size_t>(d)], rate, mDiffuserSpan)) : 1;
+            mDiffuserFraction[d].SetFraction(exact - Floor(exact));
+            if (allocated) mDiffuserLength = Max(mDiffuserLength, mDiffuserDelay[d] + 1);
         }
+        mDiffusion = static_cast<float>(voicing.diffusion);
         Reset();
     }
 
     bool IsAllocated() const { return mLength > 0; }
-    bool IsInputLatticeSilent() const { return mInputLattice.IsSilent(); }
-    std::int64_t InputLatticeSpan() const { return mInputLattice.Span(); }
 
     void Reset(bool resetMotion = true) {
         for (int i = 0; i < kLines; ++i)
             std::fill(memory.begin() + i * mLineSpan, memory.begin() + i * mLineSpan + mLength, 0.0f);
-        mInputLattice.Reset();
-        mWrite = 0;
+        for (int d = 0; d < kDiffusers; ++d) {
+            const int at = kLines * mLineSpan + d * mDiffuserSpan;
+            std::fill(memory.begin() + at, memory.begin() + at + mDiffuserLength, 0.0f);
+        }
+        mWrite = mDiffuserWrite = 0;
         mLowState.fill(0.0f);
         mHighState.fill(0.0f);
         for (auto& delay : mFraction) delay.Reset();
+        for (auto& delay : mDiffuserFraction) delay.Reset();
         if (mLoopDiffusionEnabled) {
-            float* const base = memory.data() + kLines * mLineSpan + mDiffuserSpan;
+            float* const base = memory.data() + kLines * mLineSpan + kDiffusers * mDiffuserSpan;
             for (int i = 0; i < kLines; ++i)
                 mLoopDiffuser[i].Reset(base + i * mLoopDiffuserSpan);
         }
         if (resetMotion && mScatterEnabled) mScatter.Reset();
     }
 
-    // One sample: `in` is diffused by a power-complementary lattice and scattered
-    // across the 12 lines via TaoCubic12; left/right are two decorrelated channels.
+    // One sample: `in` is diffused and spread over the lines by the mixing
+    // matrix; left/right are two orthogonal (uncorrelated) mixes of the lines.
     void Process(float in, float& left, float& right,
                  const RoomScatterMotion::Coefficients* sharedScattering = nullptr) {
         float* const m = memory.data();
         float* const diffusers = m + kLines * mLineSpan;
-        float diffA = 0.0f, diffB = 0.0f;
-        mInputLattice.ProcessMono(in, diffA, diffB, mDiffuserSpan > 0 ? diffusers : nullptr);
+        float x = in;
+        for (int d = 0; d < kDiffusers; ++d) {
+            float* const line = diffusers + d * mDiffuserSpan;
+            const int at = mDiffuserWrite - mDiffuserDelay[d];
+            const float read = line[at < 0 ? at + mDiffuserLength : at];
+            const float delayed = mFractionalTiming ? mDiffuserFraction[d].Process(read) : read;
+            const float y = delayed - mDiffusion * x;
+            line[mDiffuserWrite] = FlushTiny(x + mDiffusion * y);
+            x = y;
+        }
+        if (++mDiffuserWrite == mDiffuserLength) mDiffuserWrite = 0;
 
-        float absorbed[kLines];
-        for (int i = 0; i < kLines; ++i)
-            absorbed[i] = Absorb(i, m, i % 3 == 0);
+        // Orthogonal 12 x 12 mixing of the absorbed line outputs: a Householder
+        // reflection I - 2/3 * ones within each group of three lines, then 4-point
+        // Hadamard butterflies across the groups (their 1/2 scale is folded into
+        // the line gains). Every entry is nonzero: each line reaches all twelve.
+        float v[kLines];
+        for (int g = 0; g < kLines; g += 3) {
+            const float a = Absorb(g, m, true), b = Absorb(g + 1, m, false), c = Absorb(g + 2, m, false);
+            const float t = (2.0f / 3.0f) * (a + b + c);
+            v[g] = a - t;
+            v[g + 1] = b - t;
+            v[g + 2] = c - t;
+        }
         // Slowly varying orthogonal scattering rotates feedback only. It
         // redistributes stored echo energy without adding gain, moving delay
         // taps, or modulating the direct input. Legacy networks leave it off.
         if (mScatterEnabled) {
             if (sharedScattering) {
-                RoomScatterMotion::Apply(absorbed, *sharedScattering);
+                RoomScatterMotion::Apply(v, *sharedScattering);
                 mScatter.Advance();
             } else {
                 mScatterCoefficients = mScatter.Next();
-                RoomScatterMotion::Apply(absorbed, mScatterCoefficients);
+                RoomScatterMotion::Apply(v, mScatterCoefficients);
             }
         }
-        double v[kLines];
-        for (int i = 0; i < kLines; ++i)
-            v[i] = static_cast<double>(absorbed[i]);
-        protocodus::dsp::math::TaoCubic12(v);
-        left = 0.97f * static_cast<float>(v[2]);
-        right = 0.97f * static_cast<float>(v[7]);
-        // Non-redundant input vectors balanced across panel-absorbing lines (i % 3 == 0):
-        // unequal branch weights (+/-1.15 vs +/-0.823, preserving unit per-line power)
-        // keep all 2^6 = 64 ComplementaryLattice echoes active without cancelling stage 6,
-        // paired with stride-11 permutation + alternating polarity flip for TaoCubic12.
-        static constexpr float kA = 1.15f;
-        static constexpr float kB = 0.82310388f; // sqrt(2 - 1.15^2)
-        static constexpr float kSignA[kLines] = {-kA, -kA,  kA, -kA, -kA,  kA,  kA, -kA,  kA, -kA,  kA, -kA};
-        static constexpr float kSignB[kLines] = { kB,  kB,  kB, -kB,  kB, -kB,  kB, -kB,  kB,  kB, -kB, -kB};
-        for (int i = 0; i < kLines; ++i) {
-            const float signedIn = kSignA[i] * diffA + kSignB[i] * diffB;
-            const int src = (i + 11) % kLines;
-            const float sgn = (i & 1) ? -1.0f : 1.0f;
-            m[i * mLineSpan + mWrite] = FlushTiny(sgn * static_cast<float>(v[src]) + signedIn);
+        // The input joins the second Hadamard input of each position, so it
+        // reaches lines 0-2 and 6-8 with +1 and lines 3-5 and 9-11 with -1.
+        v[3] += x;
+        v[4] += x;
+        v[5] += x;
+        for (int b = 0; b < 3; ++b) {
+            const float s0 = v[b] + v[b + 3], d0 = v[b] - v[b + 3];
+            const float s1 = v[b + 6] + v[b + 9], d1 = v[b + 6] - v[b + 9];
+            v[b] = s0 + s1;
+            v[b + 3] = d0 + d1;
+            v[b + 6] = s0 - s1;
+            v[b + 9] = d0 - d1;
         }
+        // Outputs: two orthogonal rows of the mix, without the direct input
+        left = v[3] + x;
+        right = v[8] - x;
+        for (int i = 0; i < kLines; ++i)
+            m[i * mLineSpan + mWrite] = FlushTiny(v[i]);
         if (++mWrite == mLength) mWrite = 0;
     }
 
@@ -396,7 +399,7 @@ private:
         const float read = m[i * mLineSpan + (at < 0 ? at + mLength : at)];
         float s = mFractionalTiming ? mFraction[i].Process(read) : read;
         if (mLoopDiffusionEnabled) {
-            float* const storage = m + kLines * mLineSpan + mDiffuserSpan
+            float* const storage = m + kLines * mLineSpan + kDiffusers * mDiffuserSpan
                                    + i * mLoopDiffuserSpan;
             s = mLoopDiffuser[i].Process(s, storage);
         }
@@ -450,9 +453,9 @@ private:
             a2 = Clamp((s1 * w3 * (s2 - 1.0) - s2 * w4 * (s1 - 1.0)) / det, 0.0, b2);
         }
         g2 = t2 / (high(w2) * low(w2));
-        // Bilinear sections; the high shelf's b0 joins the gain (TaoCubic12 is unitary)
+        // Bilinear sections; the high shelf's b0 and the mixing's 1/2 join the gain
         const double a = Sqrt(a2) * k, b = Sqrt(b2) * k;
-        const double g = Sqrt(g2) * (1.0 + a) / (1.0 + b);
+        const double g = 0.5 * Sqrt(g2) * (1.0 + a) / (1.0 + b);
         const double wz = Sqrt(z2), wp = Sqrt(wp2), den = k + wp;
         mLowB0[line] = static_cast<float>(g * (k + wz) / den);
         mLowB1[line] = static_cast<float>(g * (wz - k) / den);
@@ -472,21 +475,21 @@ private:
         .31f, -.33f, .35f, -.30f, .34f, -.32f, -.35f, .30f, -.31f, .33f, -.34f, .32f};
 
     int mLineSpan = 0, mDiffuserSpan = 0, mLoopDiffuserSpan = 0; // capacity per line (Allocate)
-    int mLength = 0;                                  // active circular length
-    int mWrite = 0;
+    int mLength = 0, mDiffuserLength = 0;             // active circular length
+    int mWrite = 0, mDiffuserWrite = 0;
     std::array<int, kLines> mDelay{};
+    std::array<int, kDiffusers> mDiffuserDelay{};
     std::array<float, kLines> mLowB0{}, mLowB1{}, mLowA1{}, mHighB1{}, mHighA1{};
     std::array<float, kLines> mLowState{}, mHighState{};
     std::array<RoomFractionalDelay, kLines> mFraction{};
-    protocodus::dsp::filters::ComplementaryLattice<kLatticeStages> mInputLattice{};
-    static_assert(alignof(protocodus::dsp::filters::ComplementaryLattice<kLatticeStages>) <= 8,
-                  "ComplementaryLattice must not require >8-byte alignment (phdsp64)");
+    std::array<RoomFractionalDelay, kDiffusers> mDiffuserFraction{};
     std::array<RoomLoopDiffuser, kLines> mLoopDiffuser{};
     bool mFractionalTiming = false;
     bool mScatterEnabled = false;
     bool mLoopDiffusionEnabled = false;
     RoomScatterMotion mScatter;
     RoomScatterMotion::Coefficients mScatterCoefficients{};
+    float mDiffusion = 0.0f;
 };
 
 /**

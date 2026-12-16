@@ -16,7 +16,6 @@
 namespace maremba {
 struct RoomCaptureTestAccess {
     static int HistorySpan(const RoomCapture& room){return room.mSpan;}
-    static NetworkVoicing Voicing(int type){return RoomCapture::Voicing(type);}
     static void Pressure(RoomCapture& room,const float* input,int count,float& left,float& right){room.ProcessPressure(input,count,left,right);}
 };
 }
@@ -261,26 +260,6 @@ void realtime(){
 }
 void latticeSilenceGate(){
     constexpr double rate=48000;
-    {
-        FeedbackNetwork fn;
-        const auto v=RoomCaptureTestAccess::Voicing(0);
-        fn.memory.assign(fn.Layout(v,rate),0.f);
-        fn.SetSampleRate(v,rate,false,12345u);
-        require(fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice not silent after SetSampleRate");
-        const auto span=fn.InputLatticeSpan();
-        require(span>0,"FeedbackNetwork input lattice span should be positive");
-        float l=0,r=0;
-        fn.Process(1.f,l,r);
-        require(!fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice still silent after impulse");
-        for(std::int64_t i=0;i<span-1;++i)fn.Process(0.f,l,r);
-        require(!fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice re-entered silence prematurely");
-        fn.Process(0.f,l,r);
-        require(fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice failed to re-enter silence after Span()");
-        fn.Process(1.f,l,r);
-        require(!fn.IsInputLatticeSilent(),"FeedbackNetwork input lattice silent after second impulse");
-        fn.Reset();
-        require(fn.IsInputLatticeSilent(),"FeedbackNetwork Reset() failed O(1) silence restoration");
-    }
     {
         HallRoom hall;
         hall.Allocate(rate);
