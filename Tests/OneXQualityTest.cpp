@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -85,6 +86,72 @@ void ExactBypass() {
         continuedStereo.DownsampleFrame(left.data(), right.data(), 8, expectedL, expectedR);
         Require(Same(l, expectedL) && Same(r, expectedR), "1x stereo modifies hidden half-band state");
     }
+}
+
+void StereoOversamplerParity() {
+    auto testFactor = [](auto factorTag) {
+        constexpr int F = decltype(factorTag)::value;
+        StereoOversampler stereo, swapped, templated;
+        MonoOversampler monoL, monoR;
+        std::array<float, 8> bufL{}, bufR{};
+        double maxErr = 0.0;
+        std::vector<float> refL(256), refR(256);
+        for (int n = 0; n < 256; ++n) {
+            for (int k = 0; k < F; ++k) {
+                const double t = static_cast<double>(n * F + k);
+                bufL[k] = static_cast<float>(0.6 * std::sin(t * 0.13) + 0.25 * std::cos(t * 0.71));
+                bufR[k] = static_cast<float>(-0.45 * std::cos(t * 0.19) + 0.3 * std::sin(t * 0.83));
+            }
+            float sL = 0.0f, sR = 0.0f, wL = 0.0f, wR = 0.0f, tL = 0.0f, tR = 0.0f;
+            stereo.DownsampleFrame(bufL.data(), bufR.data(), F, sL, sR);
+            swapped.DownsampleFrame(bufR.data(), bufL.data(), F, wL, wR);
+            templated.DownsampleFrame<F>(bufL.data(), bufR.data(), tL, tR);
+            const float mL = monoL.DownsampleFrame(bufL.data(), F);
+            const float mR = monoR.DownsampleFrame(bufR.data(), F);
+            Require(Same(sL, wR) && Same(sR, wL), "stereo oversampler lanes are asymmetric");
+            Require(Same(sL, tL) && Same(sR, tR), "stereo dynamic and template dispatch differ");
+            maxErr = std::max(maxErr, static_cast<double>(std::max(std::abs(sL - mL), std::abs(sR - mR))));
+            refL[n] = sL;
+            refR[n] = sR;
+        }
+        Require(maxErr < 1e-5, "Double2 StereoOversampler diverges from MonoOversampler Hiir19");
+
+        stereo.Reset();
+        for (int n = 0; n < 64; ++n) {
+            for (int k = 0; k < F; ++k) {
+                const double t = static_cast<double>(n * F + k);
+                bufL[k] = static_cast<float>(0.6 * std::sin(t * 0.13) + 0.25 * std::cos(t * 0.71));
+                bufR[k] = static_cast<float>(-0.45 * std::cos(t * 0.19) + 0.3 * std::sin(t * 0.83));
+            }
+            float sL = 0.0f, sR = 0.0f;
+            stereo.DownsampleFrame(bufL.data(), bufR.data(), F, sL, sR);
+            Require(Same(sL, refL[n]) && Same(sR, refR[n]), "stereo oversampler Reset does not replay bit-identically");
+        }
+
+        for (float bad : {std::numeric_limits<float>::quiet_NaN(),
+                          std::numeric_limits<float>::infinity(),
+                          -std::numeric_limits<float>::infinity()}) {
+            bufL.fill(bad);
+            bufR.fill(-bad);
+            float outL = 0.0f, outR = 0.0f;
+            stereo.DownsampleFrame(bufL.data(), bufR.data(), F, outL, outR);
+            Require(std::isfinite(outL) && std::isfinite(outR), "stereo oversampler emitted non-finite on NaN/Inf input");
+        }
+        bufL.fill(0.0f);
+        bufR.fill(0.0f);
+        for (int n = 0; n < 1024; ++n) {
+            float outL = 0.0f, outR = 0.0f;
+            stereo.DownsampleFrame(bufL.data(), bufR.data(), F, outL, outR);
+            Require(std::isfinite(outL) && std::isfinite(outR), "stereo oversampler did not recover cleanly after NaN/Inf");
+        }
+        stereo.FlushTiny();
+        float zL = 1.0f, zR = 1.0f;
+        stereo.DownsampleFrame(bufL.data(), bufR.data(), F, zL, zR);
+        Require(zL == 0.0f && zR == 0.0f, "stereo oversampler did not settle to zero after silence and FlushTiny");
+    };
+    testFactor(std::integral_constant<int, 2>{});
+    testFactor(std::integral_constant<int, 4>{});
+    testFactor(std::integral_constant<int, 8>{});
 }
 
 void QualityPolicy(double rate) {
@@ -249,6 +316,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--benchmark") { Benchmark(); return 0; }
     if (argc != 1) return 2;
     ExactBypass();
+    StereoOversamplerParity();
     for (double rate : {22050., 44100., 48000.}) {
         QualityPolicy(rate); MainDirectAlignment(rate); NativeDefaultSafety(rate);
     }

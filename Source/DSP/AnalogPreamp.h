@@ -45,7 +45,7 @@ public:
         mDcBlockerR.Flush(kTinyState);
         for (float* x : { &mTiltLowL, &mTiltLowR, &mPreviousDriveL, &mPreviousDriveR,
                           &mPrevious2DriveL, &mPrevious2DriveR }) {
-            if (FastAbs(*x) < kTinyState) *x = 0.0f;
+            *x = dsp_math::FlushTiny(*x, kTinyState);
         }
     }
 
@@ -134,6 +134,7 @@ public:
     }
 
 private:
+    friend struct MarembaEngineTestAccess;
     static constexpr float kDriveRail = 0.8f;
     static constexpr float kDriveBias = 0.08f;
     static constexpr double kDriveBiasOutput = static_cast<double>(kDriveBias)

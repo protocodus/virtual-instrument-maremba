@@ -225,7 +225,7 @@ private:
         for (int candidate = 0; candidate < candidates; ++candidate) {
             const int id = sourceIds ? sourceIds[candidate] : candidate;
             if (id < 0 || id >= count) continue;
-            const float x = maremba::FlushTiny(RoomExcitation(input[id]));
+            const float x = dsp_math::FlushTiny(RoomExcitation(input[id]), 1.0e-20f);
             if (x == 0.0f || mSourceQueued[static_cast<size_t>(id)]) continue;
             if (!mSource[static_cast<size_t>(id)].configured) continue;
             mActiveSource[static_cast<size_t>(mActiveSourceCount++)] = id;
@@ -236,7 +236,7 @@ private:
         for (int index = 0; index < mActiveSourceCount; ++index) {
             const int id = mActiveSource[static_cast<size_t>(index)];
             auto& source = mSource[static_cast<size_t>(id)];
-            const float x = id < count ? maremba::FlushTiny(RoomExcitation(input[id])) : 0.0f;
+            const float x = id < count ? dsp_math::FlushTiny(RoomExcitation(input[id]), 1.0e-20f) : 0.0f;
             if (x != 0.0f) { source.remaining = mSpan + 1; mPristine = false; }
             mHistory[static_cast<size_t>(id) * static_cast<size_t>(mStride) + static_cast<size_t>(mWrite)] = x;
             if (--source.remaining > 0) mActiveSource[static_cast<size_t>(retained++)] = id;

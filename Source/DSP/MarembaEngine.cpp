@@ -1014,7 +1014,7 @@ void MarembaEngine::RenderBatch(float* outMainL, float* outMainR,
         mPreamp.Process(mixedL, mixedR, mDrive, mParams.warmth, preL, preR);
         // Smooth Volume before both dynamics stages, so turning it down buys
         // actual headroom instead of attenuating an already limited signal.
-        mVolumeGain += mVolumeAlpha * (volumeTarget - mVolumeGain);
+        mVolumeGain = protocodus::dsp::control::SettlingGlide(mVolumeGain, volumeTarget, mVolumeAlpha, 1.0e-5f);
         preL *= mVolumeGain * kMainOutputCalibrationGain * mMainModelGain;
         preR *= mVolumeGain * kMainOutputCalibrationGain * mMainModelGain;
         // Do not let the main limiter sanitize away a non-finite or runaway

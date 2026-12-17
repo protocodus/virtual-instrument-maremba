@@ -82,7 +82,10 @@ struct MarembaEngineTestAccess {
     static int Factor(const MarembaEngine& e) { return e.mActiveFactor; }
     static bool MeshNormal(const MarembaEngine& e) { return e.mSympathetic.HasNoSubnormalState(); }
     static bool BodyNormal(const MarembaEngine& e) { return e.mFrameBody.HasNoSubnormalState(); }
-    static void CorruptOutputGain(MarembaEngine& e, float gain) { e.mVolumeGain = gain; }
+    static void CorruptOutputGain(MarembaEngine& e, float gain) {
+        e.mVolumeGain = gain;
+        if (!std::isfinite(gain)) e.mPreamp.mTiltLowL = gain;
+    }
     // Float main-bus chain after the mixer, including limiter control memory.
     static bool MainBusNormal(const MarembaEngine& e) {
         bool ok = e.mPreamp.HasNoSubnormalState() && e.mLimiter.HasNoSubnormalState()

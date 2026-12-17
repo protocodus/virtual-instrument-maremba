@@ -28,7 +28,7 @@ public:
     }
     void Write(float x) {
         if (mLength <= 0 || mData.empty()) return;
-        mData[static_cast<size_t>(mIndex)] = FlushTiny(x);
+        mData[static_cast<size_t>(mIndex)] = dsp_math::FlushTiny(x, 1.0e-20f);
         if (++mIndex == mLength) mIndex = 0;
         if (mFilled < mLength) ++mFilled;
     }
@@ -150,8 +150,8 @@ public:
         float l=mTank[0].Allpass(kSqrt2*diffL+.55f*mLastR,-.62f);
         float r=mTank[4].Allpass(kSqrt2*diffR+.55f*mLastL,-.62f);
         l=mTank[1].Process(l); r=mTank[5].Process(r);
-        mDampL=FlushTiny(mDampL+mAlpha*(l-mDampL));
-        mDampR=FlushTiny(mDampR+mAlpha*(r-mDampR));
+        mDampL=dsp_math::FlushTiny(mDampL+mAlpha*(l-mDampL), 1.0e-20f);
+        mDampR=dsp_math::FlushTiny(mDampR+mAlpha*(r-mDampR), 1.0e-20f);
         mLastL=mTank[3].Process(mTank[2].Allpass(mDampL,.5f));
         mLastR=mTank[7].Process(mTank[6].Allpass(mDampR,.5f));
         left=.42f*(mTank[1].Tap(.27f)+mTank[3].Tap(.63f)-mTank[5].Tap(.41f)+mLastR);

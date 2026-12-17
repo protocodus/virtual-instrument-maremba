@@ -154,7 +154,7 @@ public:
             if (!FastIsFinite(rawL) || !FastIsFinite(rawR)) {
                 Reset(); left = right = 0.0f; return;
             }
-            if (Flush(rawL) == 0.0f && Flush(rawR) == 0.0f) continue;
+            if (dsp_math::FlushTiny(rawL, 1e-30f) == 0.0f && dsp_math::FlushTiny(rawR, 1e-30f) == 0.0f) continue;
             if (source.remaining == 0) ClearSource(id);
             if (!source.active) {
                 source.active = true;
@@ -170,8 +170,8 @@ public:
             const int position = mBlockPosition[id & (mGroupCount-1)];
             // The fractional delay into `current` runs once per partition,
             // in RenderPartition, the only reader of `current`.
-            Flight(id, 0)[mFlightPosition] = Flush(id < count && leftInputs ? leftInputs[id] : 0.0f);
-            Flight(id, 1)[mFlightPosition] = Flush(id < count && rightInputs ? rightInputs[id] : 0.0f);
+            Flight(id, 0)[mFlightPosition] = dsp_math::FlushTiny(id < count && leftInputs ? leftInputs[id] : 0.0f, 1e-30f);
+            Flight(id, 1)[mFlightPosition] = dsp_math::FlushTiny(id < count && rightInputs ? rightInputs[id] : 0.0f, 1e-30f);
             // Keep a completed last block in the convolution until its next
             // boundary. Every source then has entirely zero overlap/history.
             if (source.remaining > 1 || position == mBlockSize - 1) --source.remaining;
@@ -220,8 +220,6 @@ private:
         float rangeGain = 1.0f;
         std::array<std::array<float, kMaximumBlock>, 2> previous{}, current{};
     };
-
-    static float Flush(float value) { return FastAbs(value) < 1e-30f ? 0.0f : value; }
 
     bool ConfigureFlight(Source& source) {
         const double distance = CaptureDistance(source.position, CloseHeadCentre());
@@ -363,7 +361,7 @@ private:
                     value += original[n] * mResampleCutoff * Sinc(delta*mResampleCutoff)
                            * Sinc(delta/mResampleSupport);
                 }
-                mKernelScratch[static_cast<std::size_t>(sample)] = Flush(static_cast<float>(value/ratio));
+                mKernelScratch[static_cast<std::size_t>(sample)] = dsp_math::FlushTiny(static_cast<float>(value/ratio), 1e-30f);
             }
             float* filter = mFilters.data() + (static_cast<std::size_t>(profile)*2 + channel)*2*mSpectrumCapacity;
             for (int part = 0; part < mPartitions; ++part) {
@@ -427,7 +425,7 @@ private:
                 dsp_math::FlushTiny(Float4::Load(value.data()+i), 1e-30f).Store(source.current[channel].data()+i);
 #endif
             for (; i < mBlockSize; ++i)
-                source.current[channel][static_cast<std::size_t>(i)] = Flush(value[static_cast<std::size_t>(i)]);
+                source.current[channel][static_cast<std::size_t>(i)] = dsp_math::FlushTiny(value[static_cast<std::size_t>(i)], 1e-30f);
         }
     }
 
@@ -443,7 +441,7 @@ private:
             }
         }
 #endif
-        for (; i < count; ++i) out[i] = Flush(in[i]*factor);
+        for (; i < count; ++i) out[i] = dsp_math::FlushTiny(in[i]*factor, 1e-30f);
     }
 
     static void FlushBlock(float* out, const float* in, int count) {
@@ -455,7 +453,7 @@ private:
                 dsp_math::FlushTiny(Float4::Load(in+i), 1e-30f).Store(out+i);
         }
 #endif
-        for (; i < count; ++i) out[i] = Flush(in[i]);
+        for (; i < count; ++i) out[i] = dsp_math::FlushTiny(in[i], 1e-30f);
     }
 
     // sum += x*h for `count` bins on split lanes: each bin receives exactly

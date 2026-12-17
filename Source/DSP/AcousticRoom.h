@@ -29,11 +29,6 @@ struct NetworkVoicing {
 // times; at other rates they are the same times, rounded.
 constexpr double kVoicingRate = 44100.0;
 
-// Silence decaying states before they become subnormal (and expensive).
-// FastAbs, not std::abs: the Rack Extension toolchain builds with
-// -fno-builtin, where std::abs is a library call.
-inline float FlushTiny(float x) { return FastAbs(x) < 1.0e-20f ? 0.0f : x; }
-
 // Excitation outside any audio range (or not a number) is ignored, so every
 // feedback state stays finite for any input.
 inline float RoomExcitation(float x) { return FastAbs(x) <= 1.0e5f ? x : 0.0f; }
@@ -53,8 +48,8 @@ public:
     }
     void Reset() { mBiquad.Clear(); }
     void FlushStates() {
-        mBiquad.z1 = static_cast<double>(FlushTiny(static_cast<float>(mBiquad.z1)));
-        mBiquad.z2 = static_cast<double>(FlushTiny(static_cast<float>(mBiquad.z2)));
+        mBiquad.z1 = dsp_math::FlushTiny(mBiquad.z1, 1.0e-20);
+        mBiquad.z2 = dsp_math::FlushTiny(mBiquad.z2, 1.0e-20);
     }
     float Process(float x) {
         return static_cast<float>(mBiquad.Process(static_cast<double>(x)));
@@ -136,8 +131,8 @@ public:
     }
     void Reset() { mThiran.Reset(); }
     void FlushStates() {
-        mThiran.x1 = FlushTiny(mThiran.x1);
-        mThiran.y1 = FlushTiny(mThiran.y1);
+        mThiran.x1 = dsp_math::FlushTiny(mThiran.x1, 1.0e-20f);
+        mThiran.y1 = dsp_math::FlushTiny(mThiran.y1, 1.0e-20f);
     }
 private:
     protocodus::dsp::filters::Thiran1<float> mThiran;
@@ -180,7 +175,7 @@ public:
         const float delayed = mThiran.Process(read, mFractionCoefficient);
         mThiran.Flush();
         const float output = delayed - mCoefficient * input;
-        storage[mWrite] = FlushTiny(input + mCoefficient * output);
+        storage[mWrite] = dsp_math::FlushTiny(input + mCoefficient * output, 1.0e-20f);
         if (++mWrite == mDelay) mWrite = 0;
         return output;
     }
@@ -321,7 +316,7 @@ public:
             const float read = line[at < 0 ? at + mDiffuserLength : at];
             const float delayed = mFractionalTiming ? mDiffuserFraction[d].Process(read) : read;
             const float y = delayed - mDiffusion * x;
-            line[mDiffuserWrite] = FlushTiny(x + mDiffusion * y);
+            line[mDiffuserWrite] = dsp_math::FlushTiny(x + mDiffusion * y, 1.0e-20f);
             x = y;
         }
         if (++mDiffuserWrite == mDiffuserLength) mDiffuserWrite = 0;
@@ -367,7 +362,7 @@ public:
         left = v[3] + x;
         right = v[8] - x;
         for (int i = 0; i < kLines; ++i)
-            m[i * mLineSpan + mWrite] = FlushTiny(v[i]);
+            m[i * mLineSpan + mWrite] = dsp_math::FlushTiny(v[i], 1.0e-20f);
         if (++mWrite == mLength) mWrite = 0;
     }
 
@@ -385,8 +380,8 @@ public:
             // Only the first line of each three-line group has a low shelf.
             // Other low states stay zero after Reset. Fractional-delay states
             // are already flushed at every write in RoomFractionalDelay.
-            if (i % 3 == 0) mLowState[i] = FlushTiny(mLowState[i]);
-            mHighState[i] = FlushTiny(mHighState[i]);
+            if (i % 3 == 0) mLowState[i] = dsp_math::FlushTiny(mLowState[i], 1.0e-20f);
+            mHighState[i] = dsp_math::FlushTiny(mHighState[i], 1.0e-20f);
         }
     }
 
