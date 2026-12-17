@@ -71,7 +71,8 @@ struct MarembaEngineTestAccess {
 
 int VerifyBuzzFilters() {
     int failures = 0;
-    constexpr double kTwoPi = 6.28318530717958647692;
+    // static: MSVC (C3493) will not let a lambda read a non-static constexpr local it does not capture.
+    static constexpr double kTwoPi = 6.28318530717958647692;
     const auto biquadMag = [](const protocodus::dsp::filters::Biquad& b, double hz, double fs) {
         const double w = kTwoPi * hz / fs;
         const std::complex<double> zInv = std::exp(std::complex<double>(0.0, -w));
