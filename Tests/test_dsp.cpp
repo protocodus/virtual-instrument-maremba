@@ -84,6 +84,8 @@ struct MarembaEngineTestAccess {
     static bool BodyNormal(const MarembaEngine& e) { return e.mFrameBody.HasNoSubnormalState(); }
     static void CorruptOutputGain(MarembaEngine& e, float gain) {
         e.mVolumeGain = gain;
+        // SettlingGlide heals a non-finite mVolumeGain back to volumeTarget, so
+        // NaN fault injection also corrupts mTiltLowL to exercise the pre-limiter guard.
         if (!std::isfinite(gain)) e.mPreamp.mTiltLowL = gain;
     }
     // Float main-bus chain after the mixer, including limiter control memory.
