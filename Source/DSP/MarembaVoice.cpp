@@ -7,6 +7,7 @@
 #include "ContactExcitation.h"
 #include "KalimbaBody.h"
 #include "ProtocodusDSP/Control/Smoother.h"
+#include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Filters/IirDesign.h"
 #include "ProtocodusDSP/Math/Complex.h"
 #include "ProtocodusDSP/Math/Simd.h"
@@ -1301,19 +1302,8 @@ void MarembaVoice::Trigger(int noteNumber, float velocity, EMarimbaModel model,
             mBuzzFilter[1].SetCoefficients({});
         }
         const double notchHz = Min(f0, 0.2 * fs);
-        const double w0 = kTwoPiD * notchHz / fs;
-        double sinW0 = 0.0, cosW0 = 1.0;
-        SinCos(w0, sinW0, cosW0);
-        const double alpha = sinW0 / (2.0 * 1.5);
-        const double invA0 = 1.0 / (1.0 + alpha);
-        const double b1 = -2.0 * cosW0 * invA0;
-        protocodus::dsp::filters::Biquad notch;
-        notch.b0 = invA0;
-        notch.b1 = b1;
-        notch.b2 = invA0;
-        notch.a1 = b1;
-        notch.a2 = (1.0 - alpha) * invA0;
-        mBuzzFilter[2].SetCoefficients(notch);
+        mBuzzFilter[2].SetCoefficients(protocodus::dsp::filters::Design(
+            protocodus::dsp::filters::Shape::Notch, notchHz, 1.5, 0.0, fs));
         if (!isRestrike)
             for (auto& section : mBuzzFilter) section.Clear();
     }
