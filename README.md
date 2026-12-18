@@ -26,7 +26,7 @@ shipping engine.
 | 9 | Guatemalan Charleo | [09-guatemalan-charleo.wav](Docs/audio/09-guatemalan-charleo.wav) | 11.4 s | -6.1 dBFS |
 | 12 | Birifor Gyil Buzz | [12-birifor-gyil-buzz.wav](Docs/audio/12-birifor-gyil-buzz.wav) | 11.8 s | -6.4 dBFS |
 | 13 | Chopi Timbila Ensemble | [13-chopi-timbila-ensemble.wav](Docs/audio/13-chopi-timbila-ensemble.wav) | 11.7 s | -8.2 dBFS |
-| 19 | Kalimba Pick Sparkle | [19-kalimba-pick-sparkle.wav](Docs/audio/19-kalimba-pick-sparkle.wav) | 11.4 s | -8.2 dBFS |
+| 19 | Kalimba Pick Sparkle | [19-kalimba-pick-sparkle.wav](Docs/audio/19-kalimba-pick-sparkle.wav) | 11.4 s | -2.3 dBFS |
 
 <!-- audio-demos-end -->
 
@@ -287,7 +287,7 @@ rubber at ff, C2–C7), which none of this ships:
 ## Downloads
 
 <!-- build-download-begin -->
-**[Download main build 128](https://github.com/protocodus/virtual-instrument-maremba/actions/runs/50261657325/artifacts/17217376319)**, built from [`a6f0f41d1f03`](https://github.com/protocodus/virtual-instrument-maremba/commit/a6f0f41d1f03da5db7a6136e5cd8233557a26139). It holds the macOS, Windows and Linux packages, `SHA256SUMS` and `BUILD.txt`.
+**[Download main build 129](https://github.com/protocodus/virtual-instrument-maremba/actions/runs/50407989375/artifacts/17278065343)**, built from [`a09f169627ed`](https://github.com/protocodus/virtual-instrument-maremba/commit/a09f169627ed7a2c7106c1097634d68259c27c66). It holds the macOS, Windows and Linux packages, `SHA256SUMS` and `BUILD.txt`.
 <!-- build-download-end -->
 
 ---
