@@ -93,7 +93,11 @@ constexpr std::array<FactoryReference, 20> kFactoryReferences {{
     {"Midnight Village Ritual", -25.4276, -9.0605, -8.2605, false},
     {"Sambla Talking Balafon", -24.1807, -4.8980, -4.0980, false},
     {"Kalimba Muted Thumbs", -21.4790, -7.2964, -6.4964, false},
-    {"Kalimba Pick Sparkle", -23.1419, -9.3601, -8.5601, false},
+    // 1.6.14 re-froze this row's peak window (same 0.8 dB width) after the
+    // Kalimba's board sensor moved to the centre: its pick attacks now reach
+    // the piezo without the old 640/1120 Hz cancellation, the Main peak at
+    // -8.21/-8.19/-8.11 dBFS (44.1/48/96 kHz). RMS is within its tolerance.
+    {"Kalimba Pick Sparkle", -23.1419, -8.5601, -7.7601, false},
     {"Kalimba Thumb Lullaby", -25.6665, -11.7815, -10.9815, false},
 }};
 constexpr double kSeconds = 5.0;

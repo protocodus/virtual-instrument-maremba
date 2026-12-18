@@ -180,8 +180,11 @@ public:
         // RMS at velocity .5 through the complete 44.1 kHz engine. Calibration
         // is after the converter, not physical
         // input gain, automatic normalization, or a mode-dependent tone curve.
+        // 1.6.14 re-pinned Kalimba's to the same C4 reference after its board
+        // sensor moved to the centre (KalimbaBody.h): the board's strain
+        // transfer at C4 fell 7.94 dB, so 1627.21817439378 x 2.4940.
         static constexpr double gains[] = {2181.47148623013, 395.768425841642,
-                                            931.534912056703, 1627.21817439378};
+                                            931.534912056703, 4058.255256358265};
         return gains[Clamp(static_cast<int>(model), 0, 3)];
     }
 

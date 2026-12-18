@@ -71,7 +71,16 @@ static constexpr KalimbaBodyMode kKalimbaBody[kKalimbaBodyModes] = {
 struct KalimbaPlatePickup {
     static constexpr double kLength = .21, kWidth = .15, kThickness = .005, kDensity = 600.;
     static constexpr double kPatchLength = .0252, kPatchWidth = .024;
-    static constexpr double kPatchX = .38, kPatchY = .36;
+    // The sensor sits at the board's centre along its length (1.6.14). At
+    // x = .38 every one of the three plate modes reached it with the same
+    // sign of projection x strain, so the 640 and 1120 Hz modes cancelled
+    // between them: a -18 dB antiresonance at G5-G#5 (MIDI 78-80) that every
+    // tine there played through. At the centre mode 2's curvature is zero
+    // and modes 1 and 3 arrive with opposite signs, so the transfer has no
+    // zero between 400 Hz and 2 kHz; it falls smoothly above mode 1. A
+    // centred contact pickup is the common placement, and this is still a
+    // declared board, not a measured instrument.
+    static constexpr double kPatchX = .50, kPatchY = .36;
     static constexpr double kBridgeX = .30, kBridgeY = .5;
     static constexpr double ModalMass() { return kDensity * kLength * kWidth * kThickness / 4.; }
     static double ForceProjection(int mode) {
@@ -263,7 +272,8 @@ public:
         side = kSideSpread * (hpSide - mSideDirect);
         double airSum = 0.0, plateSum = 0.0, bloomAirSum = 0.0, bloomPlateSum = 0.0;
         double pickupStrain = 0.0;
-        // Voiced rectangular-plate proxy: 21x15 cm, sensor at (0.38,0.36)
+        // Voiced rectangular-plate proxy (not the piezo, which reads
+        // mPhysicalPlate): 21x15 cm, point at (0.38,0.36)
         // with a 0.12x0.16 fractional footprint. Area-averaged curvature of
         // sin(m*pi*x)sin(pi*y), m=1,2,3, normalized to the first plate mode.
         // The third mode bends oppositely at this patch. These are assumptions

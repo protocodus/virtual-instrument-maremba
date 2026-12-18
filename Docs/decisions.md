@@ -218,3 +218,9 @@ series Schroeder input allpasses with a 10-stage non-allocating
 three-allpass + Householder/Hadamard voicing so the 21-preset factory bank stays
 within its `0.35 dB` RMS calibration bound across 44.1 / 48 / 96 kHz, and
 `AnalogPreamp` (`Source/DSP/AnalogPreamp.h`) keeps zero-latency `CubicRailAdaa2`.
+
+## 1.6.14 — 2026-12-18 — the Kalimba's board sensor at the centre
+
+What was decided. A continuity survey found the Kalimba piezo 18 dB down on G5-A5 (MIDI 78-81) against its neighbours. Cause: at the declared sensor point x = 0.38 every board mode's bridge projection times its sensor strain had the same sign, so modes 1 (640 Hz) and 2 (1120 Hz) left an antiresonance between them (KalimbaBody.h). The board is declared, not measured, so where its sensor sits is a choice. Across x = 0.30-0.70, the centre (0.50) gave the smallest note-to-note residual (7.0 dB against 11.8 at 0.38, analytic transfer, C4-E6) and the smallest span. There mode 2's curvature is zero and modes 1 and 3 arrive with opposite signs, so no zero falls between 400 Hz and 2 kHz; a centred contact pickup is also the common placement. In the engine's piezo (chromatic C4-E6, velocity 0.6) the largest residual falls from 8.3 dB (C#6 spike; G5-G#5 hole -5.6) to 6.6 dB, but the 640 Hz mode now lifts D#5-F5 more and the span grows from 18.7 to 23.5 dB. The post-ADC gain was re-pinned at C4 by its own protocol (PiezoPickup.h).
+
+Listening. An A–B set (A = 1.6.13, B = 1.6.14; piezo direct output, chromatic C4-E6 at velocity 0.6, 48 kHz, whole-file RMS matched to A, B -5.51 dB) was sent with this change. The owner asked for all proposed fixes to be completed; per the project's rule the candidate ships unless the owner prefers A.

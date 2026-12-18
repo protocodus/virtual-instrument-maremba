@@ -61,7 +61,11 @@ constexpr Expectation kExpected[] = {
     {{{-20.98, -24.64, -8.95}}, {{-29.32, -31.82, -23.27}}},
     {{{-20.66, -17.60, -12.53}}, {{-29.55, -27.64, -23.70}}},
     {{{-19.84, -14.89, -13.80}}, {{-30.43, -26.35, -23.78}}},
-    {{{-16.39, -16.61, -8.57}}, {{-25.68, -25.42, -20.06}}},
+    // 1.6.14 moved the Kalimba's board sensor to the centre and re-pinned its
+    // post-ADC gain at C4 (PiezoPickup.h): its Piezo anchors are remeasured
+    // (chord -0.38 dB, the mezzo-forte note +0.78 dB, where the old sensor's
+    // 640/1120 Hz cancellation no longer takes its upper partials).
+    {{{-16.39, -16.61, -8.95}}, {{-25.68, -25.42, -19.28}}},
 };
 constexpr double kCalibrationToleranceDb = 0.5;
 
@@ -210,6 +214,9 @@ void calibrationContracts() {
         const double stressPeak[3] = {peakDb(stress, kClose, 2), peakDb(stress, kRoom, 2), peakDb(stress, kPiezo, 1)};
         const Expectation& expected = kExpected[model];
         const char* names[3] = {"Close", "Room", "Piezo"};
+        std::cout << "  model " << model << ": chord peaks Close/Room/Piezo " << chordPeak[0] << " / " << chordPeak[1]
+                  << " / " << chordPeak[2] << " dBFS; mezzo-forte note " << notePeak[0] << " / " << notePeak[1]
+                  << " / " << notePeak[2] << " dBFS\n";
         for (int stem = 0; stem < 3; ++stem) {
             context = std::string("calibration model=") + std::to_string(model) + " " + names[stem];
             require(stressPeak[stem] <= ceiling + 0.01, "a stressed stem exceeds its protection ceiling");
@@ -220,9 +227,6 @@ void calibrationContracts() {
             require(std::abs(notePeak[stem] - expected.noteDb[stem]) <= kCalibrationToleranceDb,
                     "mezzo-forte note departs from the calibrated stem level");
         }
-        std::cout << "  model " << model << ": chord peaks Close/Room/Piezo " << chordPeak[0] << " / " << chordPeak[1]
-                  << " / " << chordPeak[2] << " dBFS; mezzo-forte note " << notePeak[0] << " / " << notePeak[1]
-                  << " / " << notePeak[2] << " dBFS\n";
     }
 }
 // The trims follow Model. Idle or after a reset they are exact; while a note

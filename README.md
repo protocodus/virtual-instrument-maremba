@@ -32,6 +32,14 @@ shipping engine.
 
 ## Version history
 
+### 1.6.14 — 2026-12-18 — Kalimba piezo without the G5 hole
+
+The Kalimba's contact pickup sits at the centre of its board. Where it sat
+before, two board resonances (640 and 1120 Hz) cancelled between them and the
+piezo lost up to 18 dB on G5-A5; C#6 also stood 8 dB proud. Now the piezo
+runs smoothly through that range, with the board's 640 Hz resonance lifting
+D#5-F5. C4 keeps its level; the microphones are unchanged.
+
 ### 1.6.13 — 2026-12-16 — Plug-in host timing and reset
 
 The plug-in reports its output stage's 2 ms look-ahead to the host (88

@@ -1,6 +1,7 @@
 // Independent SI soundboard/pickup checks. A single board sensor follows
 // mechanical bridge force; nominal per-tine and acoustic feeds cannot bypass it.
 #include "MarembaEngine.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -33,7 +34,7 @@ double strainCoefficient(int m) {
     constexpr int n = 400;
     double sum = 0;
     for (int ix = 0; ix < n; ++ix) for (int iy = 0; iy < n; ++iy) {
-        const double x = .38*.21 + ((ix+.5)/n-.5)*.0252;
+        const double x = .50*.21 + ((ix+.5)/n-.5)*.0252; // centred sensor, 1.6.14
         const double y = .36*.15 + ((iy+.5)/n-.5)*.024;
         sum += .0025 * std::pow(m*kPiD/.21, 2) * std::sin(m*kPiD*x/.21) * std::sin(kPiD*y/.15);
     }
@@ -61,9 +62,17 @@ void geometryAndStatic() {
     const auto film=ReferencePVDFPatch::ForModel(EMarimbaModel::KalimbaArtisan);
     require(film.lengthM==KalimbaPlatePickup::kPatchLength && film.widthM==KalimbaPlatePickup::kPatchWidth,
             "film capacitance and mechanical footprint differ");
-    for(int m=1;m<=3;++m)
-        require(std::abs(strainCoefficient(m)/KalimbaPlatePickup::StrainPerMetre(m)-1)<5.e-7,
+    // At the centred sensor mode 2's curvature integrates to zero (both
+    // values are rounding, ~1e-16), so its relative error means nothing:
+    // each mode is held to 5e-7 of its own coefficient, or of mode 1's where
+    // its own is zero.
+    const double floorScale=std::abs(strainCoefficient(1));
+    for(int m=1;m<=3;++m) {
+        const double independent=strainCoefficient(m);
+        require(std::abs(independent-KalimbaPlatePickup::StrainPerMetre(m))
+                    <5.e-7*std::max(std::abs(independent),floorScale),
                 "plate surface strain differs from independent area integral");
+    }
     for(double rate:{44100.,96000.,768000.}) {
         KalimbaBody body; body.Configure(rate);
         double strain=0;
