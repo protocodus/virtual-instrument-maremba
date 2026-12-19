@@ -231,4 +231,4 @@ What was decided. After 1.6.14 the owner heard "still some peak" on the piezo. I
 
 Letters (piezo direct output, chromatic C4-E6 at velocity 0.6, 48 kHz, whole-file RMS matched to A, B +12.81 dB): A = 1.6.14, film on the board's centre; B = film under the bridge. Across the run (300 ms after each strike) A spans 23.5 dB, with a largest single-note residual of +6.6 dB at E5; B spans 7.7 dB with no residual over 1.6 dB.
 
-Choice. The owner had found 1.6.14 better than 1.6.13 but heard the peak. Under the project's rule the candidate ships unless the owner prefers A. Chosen by ear; the board stays a declared one, and so does this placement. The post-ADC gain was re-pinned at C4 by its own protocol (x 0.72073). The board's modal pickup path is gone: its plate modes fed nothing else.
+Choice. The owner had found 1.6.14 better than 1.6.13 but heard the peak, and chose B by ear on 2026-12-19 ("i like b"). Chosen by ear; the board stays a declared one, and so does this placement. The post-ADC gain was re-pinned at C4 by its own protocol (x 0.72073). The board's modal pickup path is gone: its plate modes fed nothing else.
