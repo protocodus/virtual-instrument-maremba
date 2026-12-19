@@ -32,6 +32,13 @@ shipping engine.
 
 ## Version history
 
+### 1.6.15 — 2026-12-19 — Kalimba piezo under the bridge
+
+The Kalimba's contact pickup now sits under the bridge and reads the force
+the tines push into it, so the board's 640 Hz resonance no longer lifts
+D#5-F5 6.6 dB over their neighbours: across C4-E6 no note stands more than
+1.6 dB off them. C4 keeps its level; the microphones are unchanged.
+
 ### 1.6.14 — 2026-12-18 — Kalimba piezo without the G5 hole
 
 The Kalimba's contact pickup sits at the centre of its board. Where it sat

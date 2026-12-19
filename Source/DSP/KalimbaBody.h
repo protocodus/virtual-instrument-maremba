@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Circuits/PiezoChargeAmp.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
 #include <algorithm>
 #include <array>
@@ -64,37 +65,30 @@ static constexpr KalimbaBodyMode kKalimbaBody[kKalimbaBodyModes] = {
     {1900.0, 16.0, 0.22},   // higher plate mode
 };
 
-// Declared virtual soundboard for the bonded PVDF pickup, not a measurement
-// of a named instrument. The modal masses come from a uniform supported wood
-// panel. Equivalent stiffnesses M*(omega_d^2+gamma^2) retain the voiced modes;
-// no claim that isotropic plate theory predicts their frequencies is made.
+// The kalimba's PVDF contact pickup: a declared film, not a measurement of a
+// named instrument's.
 struct KalimbaPlatePickup {
-    static constexpr double kLength = .21, kWidth = .15, kThickness = .005, kDensity = 600.;
     static constexpr double kPatchLength = .0252, kPatchWidth = .024;
-    // The sensor sits at the board's centre along its length (1.6.14). At
-    // x = .38 every one of the three plate modes reached it with the same
-    // sign of projection x strain, so the 640 and 1120 Hz modes cancelled
-    // between them: a -18 dB antiresonance at G5-G#5 (MIDI 78-80) that every
-    // tine there played through. At the centre mode 2's curvature is zero
-    // and modes 1 and 3 arrive with opposite signs, so the transfer has no
-    // zero between 400 Hz and 2 kHz; it falls smoothly above mode 1. A
-    // centred contact pickup is the common placement, and this is still a
-    // declared board, not a measured instrument.
-    static constexpr double kPatchX = .50, kPatchY = .36;
-    static constexpr double kBridgeX = .30, kBridgeY = .5;
-    static constexpr double ModalMass() { return kDensity * kLength * kWidth * kThickness / 4.; }
-    static double ForceProjection(int mode) {
-        return Sin(mode * kPiD * kBridgeX) * Sin(kPiD * kBridgeY);
-    }
-    static double StrainPerMetre(int mode) {
-        const double hx = mode * kPiD * kPatchLength / (2 * kLength);
-        const double hy = kPiD * kPatchWidth / (2 * kWidth);
-        const double phi = Sin(mode * kPiD * kPatchX) * Sin(kPiD * kPatchY)
-                         * (Sin(hx) / hx) * (Sin(hy) / hy);
-        // Longitudinal strain -h/2*d2(phi)/dx2 averaged over the electrode.
-        // Transverse/shear piezo response is outside this reference model.
-        const double km = mode * kPiD / kLength;
-        return .5 * kThickness * (km * km) * phi;
+    // The film sits under the bridge's foot (1.6.15), as kalimba contact
+    // pickups are commonly fitted, and is squeezed through its thickness by
+    // the summed bridge force. Read on the board's bending instead (1.6.13:
+    // x = .38, 1.6.14: the centre), every placement heard the board's own
+    // 640 Hz resonance: 1.6.14 still left D#5-F5 6.6 dB over their
+    // neighbours and an 18.6 dB rise from C4 to E5, and 1.6.13 also had an
+    // 18 dB hole at G5-A5 where modes 1 and 2 cancelled. Under the bridge the
+    // tines' force reaches the film before the board colours it: C4-E6 at
+    // velocity .6 spans 7.7 dB with no note over 1.6 dB off its neighbours.
+    // The owner chose this by ear over 1.6.14 (Docs/decisions.md); the board
+    // is still a declared one, and so is this placement.
+    //
+    // Through-thickness loading converts by d33 rather than d31. The shared
+    // PVDF patch converts an in-plane strain by d31 E A, so the equivalent
+    // strain is F d33 / (d31 E A); its sign is the mounting's.
+    static constexpr double kD33 = 33.0e-12; // [spec] PVDF |d33| (C/N); d31 is the patch's 23 pC/N
+    static constexpr double FilmArea() { return kPatchLength * kPatchWidth; }
+    static constexpr double BridgeStrainPerNewton() {
+        return kD33 / (protocodus::dsp::circuits::ReferencePVDFPatch::kD31
+                       * protocodus::dsp::circuits::ReferencePVDFPatch::kYoungPa * FilmArea());
     }
 };
 
@@ -184,14 +178,12 @@ public:
         mDirectAlpha = Exp(-kTwoPiD * 260.0 / mRate);
         mAppliedCover = -1.0;
         SetCover(mCover);
-        for (int i = 0; i < 3; ++i) mPhysicalPlate[i].Configure(mRate, i + 1);
     }
 
     void Reset() {
         for (auto& mode : mModes) mode.y1 = mode.y2 = mode.z1 = mode.z2 = 0.0;
         for (auto& dc : mDc) dc.Reset();
         mDirect = mSideDirect = 0.0;
-        for (auto& mode : mPhysicalPlate) mode.Reset();
     }
 
     // Clear only the velocity-weighted resonance when its output headroom
@@ -256,12 +248,10 @@ public:
     void Process(const KalimbaBoxDrive& drive, double fixedResonance, double bloomResonance,
                  double& close, double& far, double& plate, double& side, double* emitted = nullptr,
                  double* tensileStrain = nullptr) {
-        // One board sensor sees the summed bridge force. Preserve static
-        // deflection here: the charge amplifier itself rejects DC. Bloom is
-        // an acoustic mix, not another physical board/sensor excitation.
-        double physicalStrain = 0;
-        for (auto& mode : mPhysicalPlate) physicalStrain += mode.Process(drive.board);
-        if (tensileStrain) *tensileStrain = physicalStrain;
+        // One film under the bridge carries the summed bridge force. Keep
+        // the static load here: the charge amplifier itself rejects DC. Bloom
+        // is an acoustic mix, not another physical sensor excitation.
+        if (tensileStrain) *tensileStrain = KalimbaPlatePickup::BridgeStrainPerNewton() * drive.board;
         // The thumb's static hold is not sound: remove it.
         const double hp = mDc[0].Process(drive.board);
         const double hpAir = mDc[1].Process(drive.air);
@@ -272,8 +262,8 @@ public:
         side = kSideSpread * (hpSide - mSideDirect);
         double airSum = 0.0, plateSum = 0.0, bloomAirSum = 0.0, bloomPlateSum = 0.0;
         double pickupStrain = 0.0;
-        // Voiced rectangular-plate proxy (not the piezo, which reads
-        // mPhysicalPlate): 21x15 cm, point at (0.38,0.36)
+        // Voiced rectangular-plate proxy (not the piezo, which sits under
+        // the bridge): 21x15 cm, point at (0.38,0.36)
         // with a 0.12x0.16 fractional footprint. Area-averaged curvature of
         // sin(m*pi*x)sin(pi*y), m=1,2,3, normalized to the first plate mode.
         // The third mode bends oppositely at this patch. These are assumptions
@@ -309,7 +299,6 @@ public:
     }
 
     void FlushTiny() {
-        for (auto& mode : mPhysicalPlate) mode.FlushTiny();
         for (auto& mode : mModes) {
             if (FastAbs(mode.y1) + FastAbs(mode.y2) < 1.0e-15) mode.y1 = mode.y2 = 0.0;
             if (FastAbs(mode.z1) + FastAbs(mode.z2) < 1.0e-15) mode.z1 = mode.z2 = 0.0;
@@ -325,8 +314,6 @@ public:
             if (IsSubnormal(mode.y1) || IsSubnormal(mode.y2) || IsSubnormal(mode.z1) || IsSubnormal(mode.z2)) return false;
         for (const auto& dc : mDc)
             if (IsSubnormal(dc.x1) || IsSubnormal(dc.y1)) return false;
-        for (const auto& mode : mPhysicalPlate)
-            if (IsSubnormal(mode.position) || IsSubnormal(mode.velocity)) return false;
         return !IsSubnormal(mDirect) && !IsSubnormal(mSideDirect);
     }
 
@@ -335,48 +322,10 @@ public:
         for (const auto& dc : mDc) e += dc.y1 * dc.y1;
         for (const auto& mode : mModes)
             e += mode.y1 * mode.y1 + mode.y2 * mode.y2 + mode.z1 * mode.z1 + mode.z2 * mode.z2;
-        // Squared equivalent force matches the nominal-force scale of the
-        // acoustic states, so physical board tails survive source silence.
-        for (const auto& mode : mPhysicalPlate) e += mode.ForceEnergy();
         return e;
     }
 
 private:
-    struct PhysicalPlateMode {
-        double position = 0, velocity = 0;
-        double e00 = 0, e01 = 0, e10 = 0, e11 = 0, b0 = 0, b1 = 0;
-        double strainGain = 0, stiffness = 0, massOmega = 0;
-        void Configure(double rate, int index) {
-            const auto& spec = kKalimbaBody[index];
-            const double omega = kTwoPiD * spec.hz, gamma = omega / (2 * spec.q);
-            const double omega2 = omega * omega + gamma * gamma;
-            double c = 1.0, s = 0.0;
-            SinCos(omega / rate, s, c);
-            const double r = Exp(-gamma / rate);
-            const double mass = KalimbaPlatePickup::ModalMass();
-            const double projection = KalimbaPlatePickup::ForceProjection(index);
-            e00 = r * (c + gamma * s / omega); e01 = r * s / omega;
-            e10 = -r * omega2 * s / omega; e11 = r * (c - gamma * s / omega);
-            // Exact held-force transition for M*q''+2M*gamma*q'+K*q=phi*F.
-            stiffness = mass * omega2;
-            massOmega = mass * Sqrt(omega2);
-            b0 = projection * (1 - e00) / stiffness;
-            b1 = projection * r * s / (mass * omega);
-            strainGain = KalimbaPlatePickup::StrainPerMetre(index);
-        }
-        double Process(double force) {
-            const double q = e00 * position + e01 * velocity + b0 * force;
-            velocity = e10 * position + e11 * velocity + b1 * force;
-            position = q;
-            return q * strainGain;
-        }
-        void Reset() { position = velocity = 0; }
-        double ForceEnergy() const {
-            return position * position * stiffness * stiffness + velocity * velocity * massOmega * massOmega;
-        }
-        void FlushTiny() { if (ForceEnergy() < 1.e-30) Reset(); }
-    };
-    std::array<PhysicalPlateMode, 3> mPhysicalPlate{};
     // Hole radiation per unit air-mode response: at the resonance the holes
     // radiate a little more than the board (voiced), more toward the far mic.
     static constexpr double kHoleClose = 1.0, kHoleFar = 1.36;

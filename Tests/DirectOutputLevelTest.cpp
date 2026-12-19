@@ -61,11 +61,12 @@ constexpr Expectation kExpected[] = {
     {{{-20.98, -24.64, -8.95}}, {{-29.32, -31.82, -23.27}}},
     {{{-20.66, -17.60, -12.53}}, {{-29.55, -27.64, -23.70}}},
     {{{-19.84, -14.89, -13.80}}, {{-30.43, -26.35, -23.78}}},
-    // 1.6.14 moved the Kalimba's board sensor to the centre and re-pinned its
-    // post-ADC gain at C4 (PiezoPickup.h): its Piezo anchors are remeasured
-    // (chord -0.38 dB, the mezzo-forte note +0.78 dB, where the old sensor's
-    // 640/1120 Hz cancellation no longer takes its upper partials).
-    {{{-16.39, -16.61, -8.95}}, {{-25.68, -25.42, -19.28}}},
+    // 1.6.14 moved the Kalimba's board sensor to the centre and 1.6.15 put
+    // it under the bridge, each re-pinning its post-ADC gain at C4
+    // (PiezoPickup.h). The Piezo anchors are remeasured for 1.6.15: against
+    // 1.6.13's the chord is 0.71 dB higher (its upper notes no longer fall
+    // into the board's antiresonance) and the mezzo-forte note 0.12 dB.
+    {{{-16.39, -16.61, -7.87}}, {{-25.68, -25.42, -19.95}}},
 };
 constexpr double kCalibrationToleranceDb = 0.5;
 
